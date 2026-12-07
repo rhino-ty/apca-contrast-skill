@@ -17,7 +17,7 @@ APCA="<this skill's base directory>/scripts/apca.py"
 python3 "$APCA" "<fg>" "<bg>"                    # one pair; add --matrix for a size×weight grid
 python3 "$APCA" --from-tailwind <globals.css>    # whole theme, light + dark
 python3 "$APCA" --batch pairs.json               # [{name, fg, bg}, ...] or {background, tokens:{name: fg}}
-python3 "$APCA" --reverse <bg> <target_lc>       # lightest-contrast grey with |Lc| >= target
+python3 "$APCA" --reverse <bg> <target_lc>       # grey with the smallest |Lc| >= target
 ```
 
 Add `--json` to any command when you will post-process the numbers.
@@ -29,7 +29,7 @@ Add `--json` to any command when you will post-process the numbers.
 
 ## Reading the result: two separate questions
 
-1. **Is the Lc enough for this role?** APCA's Bronze simple mode (readtech.org ARC) sets the floor by role, regardless of size: Lc 90 preferred for body text, **75 minimum for body text** (paragraphs, columns), 60 minimum for other content text, 45 for large text (>36px). Below 30, text is spot/non-text only. Below 15, nothing.
+1. **Is the Lc enough for this role?** APCA's Bronze simple mode (readtech.org ARC) sets a floor per role: Lc 90 preferred for body text, **75 minimum for body text** (paragraphs, columns), 60 minimum for other content text, 45 for large text (>36px). Below 30, text is spot/non-text only. Below 15, nothing.
 2. **Is the font big and heavy enough for this Lc?** That is what the verdict and `min_size_per_weight` answer (fontLookupAPCA, reference font Barlow). `Text ≥19px @ 400wt` means 19px at weight 400 is the smallest size that passes; heavier weights pass smaller.
 
 A token passes for a use only if both hold. Example: Lc 72.9 gives `≥19px @ 400`, so a 16px caption fails the lookup, and even at 19px+ the color misses the Lc 75 floor for body paragraphs.
