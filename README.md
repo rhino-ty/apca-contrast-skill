@@ -28,6 +28,13 @@ npx skills add rhino-ty/apca-contrast-skill -g   # all projects (~/.claude/skill
 npx skills add rhino-ty/apca-contrast-skill      # this project only (.claude/skills)
 ```
 
+Or as a Claude Code plugin, from the [rhino-ty/skills](https://github.com/rhino-ty/skills) marketplace:
+
+```
+/plugin marketplace add rhino-ty/skills
+/plugin install apca-contrast@rhino-ty
+```
+
 That's it. The skill auto-loads on the next Claude Code session and triggers when you ask about contrast, Lc, accessibility, design tokens, etc.
 
 The skill installs into a folder named `apca-contrast`. Commands below assume a global (`-g`) install at `~/.claude/skills/apca-contrast/`; for a project install, use `.claude/skills/apca-contrast/` from the project root instead.

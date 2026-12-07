@@ -1,0 +1,21 @@
+{
+  "name": "apca-contrast",
+  "version": "1.0.1",
+  "description": "APCA-W3 v0.1.9 contrast measurement with fontLookupAPCA pass/fail, including Tailwind v4 / shadcn oklch token audits in light and dark mode.",
+  "author": {
+    "name": "Taeyeon Yoon",
+    "url": "https://github.com/rhino-ty"
+  },
+  "homepage": "https://github.com/rhino-ty/apca-contrast-skill",
+  "repository": "https://github.com/rhino-ty/apca-contrast-skill",
+  "license": "MIT",
+  "keywords": [
+    "accessibility",
+    "apca",
+    "contrast",
+    "tailwind"
+  ],
+  "skills": [
+    "./"
+  ]
+}

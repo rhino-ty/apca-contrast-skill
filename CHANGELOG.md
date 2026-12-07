@@ -10,6 +10,10 @@ upstream, so most changes here will be about the skill's surrounding tooling
 
 ## [1.0.1] — 2026-12-07
 
+### Added
+
+- `.claude-plugin/plugin.json`, so the skill installs as a Claude Code plugin from the `rhino-ty/skills` marketplace.
+
 ### Fixed
 
 - `scripts/apca.py` no longer crashes with `ModuleNotFoundError: _tables`
