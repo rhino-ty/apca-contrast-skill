@@ -38,12 +38,17 @@ Wide-gamut inputs (Display-P3, Rec.2020) are converted via D65 matrices and clam
 
 ## Running the script
 
-Path: `~/.claude/skills/apca-contrast/scripts/apca.py` (Python stdlib only).
+The script is `scripts/apca.py` inside this skill's folder (Python stdlib only). Set `APCA` to it once, matching how the skill was installed, then run the commands below:
+
+```bash
+APCA=~/.claude/skills/apca-contrast/scripts/apca.py    # global install (npx skills add ... -g)
+# APCA=.claude/skills/apca-contrast/scripts/apca.py    # project install: use this line instead, from the project root
+```
 
 ### 1. Single pair
 
 ```bash
-python3 ~/.claude/skills/apca-contrast/scripts/apca.py "<fg>" "<bg>"
+python3 "$APCA" "<fg>" "<bg>"
 ```
 
 Output includes the signed Lc, polarity (BoW/WoB), the verdict, and **minimum font size per weight** (400/500/600/700) from the official fontLookupAPCA table. Add `--matrix` for the full size×weight pass/fail grid.
@@ -51,7 +56,7 @@ Output includes the signed Lc, polarity (BoW/WoB), the verdict, and **minimum fo
 ### 2. Tailwind v4 audit (preferred for this project)
 
 ```bash
-python3 ~/.claude/skills/apca-contrast/scripts/apca.py \
+python3 "$APCA" \
   --from-tailwind <path-to-globals.css>
 ```
 
@@ -60,7 +65,7 @@ Auto-extracts `:root` (light) and `.dark` blocks, pairs each common foreground t
 ### 3. Batch mode
 
 ```bash
-python3 ~/.claude/skills/apca-contrast/scripts/apca.py --batch pairs.json
+python3 "$APCA" --batch pairs.json
 ```
 
 Two batch shapes:
@@ -85,7 +90,7 @@ Two batch shapes:
 ### 4. Reverse APCA — find a passing color
 
 ```bash
-python3 ~/.claude/skills/apca-contrast/scripts/apca.py --reverse <bg> <target_lc>
+python3 "$APCA" --reverse <bg> <target_lc>
 ```
 
 Returns the closest neutral grey foreground that hits the target |Lc|. Useful for: "what shade do I need for body text on this card?"
