@@ -8,6 +8,27 @@ The APCA core algorithm (`apca-w3@0.1.9`, constants `0.0.98G-4g`) is frozen
 upstream, so most changes here will be about the skill's surrounding tooling
 (parsers, extractors, output formats) rather than the math.
 
+## [1.0.1] — 2026-12-07
+
+### Fixed
+
+- `scripts/apca.py` no longer crashes with `ModuleNotFoundError: _tables`
+  under `python3 -I` (isolated mode). The script now puts its own directory
+  (from `__file__`) on `sys.path` before importing `_tables`. Output is
+  unchanged: `#000`/`#fff` → Lc +106.0, `#fff`/`#000` → −107.9,
+  `#888`/`#fff` → +63.1.
+
+### Changed
+
+- README install section lists both scopes:
+  `npx skills add rhino-ty/apca-contrast-skill -g` (all projects) and
+  without `-g` (this project only). Example paths are labeled as `-g`
+  paths, with the project-install folder given alongside.
+- SKILL.md resolves the script through an `APCA` variable set for the
+  global or project install folder, instead of a hardcoded
+  `~/.claude/skills/apca-contrast/` path.
+- LICENSE and NOTICE copyright holder reads `Taeyeon Yoon (rhino-ty)`.
+
 ## [1.0.0] — 2026-05-01
 
 ### Added
@@ -36,4 +57,5 @@ upstream, so most changes here will be about the skill's surrounding tooling
 - This is the first public release. Algorithm output is byte-for-byte identical to `Myndex/apca-w3@0.1.9` for any input both implementations accept (modulo float round-off in the last decimal of Lc).
 - Python stdlib only — no `pip install` required.
 
+[1.0.1]: https://github.com/rhino-ty/apca-contrast-skill/releases/tag/v1.0.1
 [1.0.0]: https://github.com/rhino-ty/apca-contrast-skill/releases/tag/v1.0.0
