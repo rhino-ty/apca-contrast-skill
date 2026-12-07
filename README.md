@@ -1,6 +1,6 @@
 # apca-contrast-skill
 
-> Claude Code skill: APCA-W3 v0.1.9 perceptual contrast measurement with the official `fontLookupAPCA` pass/fail table — design system audits for Tailwind v4 / shadcn oklch tokens, light/dark mode side-by-side, every CSS color notation.
+> Claude Code skill: APCA-W3 v0.1.9 perceptual contrast measurement with the official `fontLookupAPCA` pass/fail table and the WCAG 2.x ratio alongside — design system audits for Tailwind v4 / shadcn oklch tokens, light/dark mode side-by-side, every CSS color notation.
 
 [![Made with](https://img.shields.io/badge/Made%20with-Claude%20Skills-blueviolet)](https://docs.claude.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -11,7 +11,8 @@
 Stop regenerating contrast math at runtime. This skill bundles a deterministic Python script (stdlib only) that gives Claude Code a reliable way to:
 
 - Measure APCA Lc for any text/background pair in **8 color notations**
-- Look up the **exact minimum font size and weight** that passes (using the verbatim `fontMatrixAscend` table from `apca-w3@0.1.9`)
+- Look up the **minimum font size per weight** that passes, with the same interpolation as `fontLookupAPCA()` in `apca-w3@0.1.9`
+- Print the **WCAG 2.x ratio** next to every Lc, for compliance questions
 - Audit a Tailwind v4 `globals.css` end-to-end — extracts `:root` and `.dark` blocks and reports every common semantic token side-by-side
 - Reverse-solve a color: "what shade do I need for Lc 75 on this background?"
 
@@ -19,7 +20,7 @@ Built because asking an LLM to rewrite the APCA algorithm on every contrast ques
 
 ## Why APCA, not WCAG 2.x ratio
 
-WCAG 2.x's contrast ratio is mathematically broken for modern displays — it overweights blue, treats dark-on-light and light-on-dark identically, and gives demonstrably wrong results for both extremes. APCA (Accessible Perceptual Contrast Algorithm) is the perceptually-uniform successor that replaces it in WCAG 3 draft. This skill implements **APCA-W3 v0.1.9** with constants frozen at `0.0.98G-4g` (verified current as of 2026).
+WCAG 2.x's contrast ratio treats dark-on-light and light-on-dark identically and misjudges dark colors: light grey on a dark theme scores well, white on a saturated orange scores badly. APCA (Accessible Perceptual Contrast Algorithm) models polarity and ties the required contrast to font size and weight. It was in early WCAG 3 drafts but was removed in July 2023, and legal standards cite WCAG 2.x, so this skill reports both numbers. It implements **APCA-W3 v0.1.9** (the latest on npm, July 2022) with constants `0.0.98G-4g`.
 
 ## Install
 
@@ -43,8 +44,9 @@ To verify:
 
 ```bash
 python3 ~/.claude/skills/apca-contrast/scripts/apca.py "#000" "#fff"
-# Lc: +106.0 (BoW)
-# Verdict: Pass — body minimum ≥14.5px @ 400wt
+# Lc:         +106.0  (BoW)
+# Verdict:    Text ≥14.5px @ 400wt
+# WCAG 2.x:   21.00:1
 ```
 
 Or run the bundled shadcn/ui Neutral-theme example to see what a full audit looks like:
@@ -54,7 +56,7 @@ python3 ~/.claude/skills/apca-contrast/scripts/apca.py \
   --from-tailwind ~/.claude/skills/apca-contrast/examples/sample-globals.css
 ```
 
-The corresponding worked-out report — including the dark-mode `destructive` failure that ships in the shadcn default — is in [`examples/sample-audit-report.md`](examples/sample-audit-report.md).
+The corresponding worked-out report (dark-mode `muted-foreground` and `destructive` need large text) is in [`examples/sample-audit-report.md`](examples/sample-audit-report.md).
 
 ## Usage from Claude Code
 
@@ -82,7 +84,7 @@ python3 $SCRIPT --batch pairs.json
 
 # 4. Reverse APCA — find a color that hits target Lc
 python3 $SCRIPT --reverse "white" 75
-# → use #6f6f6f (actual Lc +74.8)
+# → use #6e6e6e (actual Lc +75.2)
 
 # 5. Full size×weight matrix
 python3 $SCRIPT --matrix "oklch(0.5 0.1 200)" "oklch(1 0 0)"
@@ -96,15 +98,17 @@ For each pair, the script returns:
 
 - **Signed Lc** (positive = dark text on light bg, negative = inverse)
 - **Polarity** (BoW / WoB)
+- **WCAG 2.x ratio** (floored to 2 decimals, so it never rounds up to a pass)
 - **Verdict** keyed at weight 400
-- **Minimum font size per weight** (400, 500, 600, 700) — pulled from the official `fontMatrixAscend`
+- **Minimum font size per weight** (400, 500, 600, 700), interpolated as upstream `fontLookupAPCA()` does
 - Optional **size × weight pass/fail matrix** for typical body sizes
 - Composed sRGB hex when alpha compositing was applied
 
 For `--from-tailwind`, you additionally get:
 
 - Both `:root` (light) and `.dark` blocks parsed automatically
-- Every common semantic token (`foreground`, `muted-foreground`, `primary`, `secondary-foreground`, `accent-foreground`, `destructive`, `card-foreground`, `popover-foreground`, `border`) audited against `--background` (or override with `--bg-token`)
+- `foreground`, `muted-foreground`, `primary`, `destructive`, `border` audited against `--background` (or override with `--bg-token`)
+- Every `X-foreground` audited on its own surface `X` (`primary-foreground` on `primary`, `muted-foreground` on `muted`, `sidebar-*`, custom tokens)
 - Light/dark side-by-side report — designed to surface mode asymmetries (the most common design-system bug)
 
 ## Color notations supported
@@ -121,18 +125,18 @@ For `--from-tailwind`, you additionally get:
 | `color()` 2020  | `color(rec2020 1 0 0)` (auto-clamps to sRGB gamut)    |
 | Named           | `red`, `white`, `rebeccapurple`, `transparent`, ...   |
 
-148 CSS named colors (CSS Color Module Level 4) including `rebeccapurple`. Wide-gamut inputs (Display-P3, Rec.2020) are converted via D65 matrices and clamped to sRGB — appropriate because APCA targets sRGB displays.
+148 CSS named colors (CSS Color Module Level 4) including `rebeccapurple`. Wide-gamut inputs (Display-P3, Rec.2020) are converted via D65 matrices and clipped to sRGB.
 
 ## Reverse APCA — solve for a color
 
-Given a background and a target Lc, find a neutral grey foreground that hits it:
+Given a background and a target Lc, find the neutral grey with the smallest |Lc| at or above the target (exit 1 with the maximum reachable |Lc| if no grey gets there):
 
 ```bash
 python3 scripts/apca.py --reverse "white" 75
-# For bg white, target |Lc|=75: use #6f6f6f (actual Lc +74.8)
+# For bg white, target |Lc|=75: use #6e6e6e (actual Lc +75.2)
 
 python3 scripts/apca.py --reverse "#1a1a1a" 90
-# For bg #1a1a1a, target |Lc|=90: use #e5e5e5 (actual Lc -89.7)
+# For bg #1a1a1a, target |Lc|=90: use #e6e6e6 (actual Lc -90.3)
 ```
 
 Useful when you know what Lc you need (e.g. "Lc 75 for body text 16px @ 400") and need a starting shade to plug into your token system.
@@ -143,46 +147,44 @@ Two kinds of limits — what **APCA itself** cannot tell you (true of every APCA
 
 ### APCA itself — what no APCA tool can tell you
 
-- **WCAG 3 draft, not adopted.** APCA is the proposed contrast model for WCAG 3, which has been in draft since 2021 with no fixed adoption date. **Legal compliance regimes (ADA, EN 301 549, KWCAG, Section 508) all still mandate WCAG 2.x AA.** Passing APCA does *not* protect you from a WCAG 2.x-based complaint. For production audits you need both: APCA for design quality, WCAG 2.x ratio for legal cover. This skill does NOT compute WCAG 2.x ratio — pair it with a WCAG 2.x checker for compliance work.
+- **Not a legal standard.** APCA was removed from the WCAG 3 draft in July 2023 and the WCAG 3 contrast method is undecided. **Legal compliance regimes (ADA, EN 301 549, KWCAG, Section 508) cite WCAG 2.x AA.** Passing APCA does *not* protect you from a WCAG 2.x-based complaint, which is why the script prints the WCAG 2.x ratio next to every Lc.
 - **Algorithm frozen since Feb 2021.** Constants are at `0.0.98G-4g`. Stability is good for reproducibility, but it also means HDR, OLED sub-pixel light bleed, and new display tech aren't reflected.
 - **Single perceptual model.** APCA assumes one "average user, average sRGB display, average office lighting." Color blindness, low vision, age-related vision changes, and viewing in bright sun or dim rooms aren't differentiated. Real accessibility audits need additional vision-condition checks (e.g. deuteranopia/protanopia simulation).
 - **Lc 0–30 is the noisy zone.** Below Lc ~30, the underlying perceptual model loses fidelity. Findings in that range are directionally right ("this is bad") but the exact number isn't precise.
 - **Font family and rendering are ignored.** Pretendard at 14px and Times New Roman at 14px are *not* equally readable, but APCA treats them identically. Same for macOS subpixel rendering vs Windows ClearType vs mobile Roboto. The size thresholds in `fontMatrixAscend` are a good *starting point*, not the full story.
 - **Variable-font weights aren't first-class.** APCA only knows the 100/200/.../900 grid. A weight of 450 (legitimate in variable fonts) gets snapped — conservative, but imprecise.
-- **sRGB only.** APCA-P3 is on the upstream roadmap but unreleased. If your real users are on P3-native displays (most modern phones, MacBooks since 2016), the actual on-screen contrast may differ slightly from what APCA predicts.
 - **Contrast is necessary, not sufficient.** Readability depends on contrast *plus* typography (line-height, tracking, x-height) *plus* layout. Lc 90 in a cramped 1.0 line-height paragraph is still hard to read. APCA can't tell you that.
 - **Ecosystem maturity.** Figma, Adobe XD, browser DevTools, and most accessibility test suites still use WCAG 2.x ratio by default. If you adopt APCA internally, expect onboarding cost — "Lc 75" isn't intuitive the way "4.5:1" pretends to be.
 
 ### This implementation — additional caveats
 
-- **Alpha compositing is not part of the APCA spec.** The script pre-composites foreground over background in sRGB (the pragmatic approach most tools take), but the official APCA position is "alpha is unsupported." When alpha is involved, the output includes a `⚠ Alpha compositing applied (unofficial)` warning. For surfaces with arbitrary content behind a translucent layer (image hero with text overlay, etc.), this approximation can be wrong by 5–10 Lc.
-- **Only the `Ascend` variant of `fontLookupAPCA` is bundled.** Bronze conformance has multiple sub-tables for different roles (body, headlines, non-text UI). Ascend covers ~95% of body-text audit questions. If you need other variants, open an issue.
-- **Lc lookup rounds down to the nearest 5.** Lc 73 and Lc 70 hit the same row. When findings are right on a boundary, the verdict is conservative — call this out in reports.
+- **Alpha.** A translucent foreground is blended over the background in sRGB, as apca-w3's `alphaBlend()` does; a translucent background is blended over white (this script's assumption). With images or video behind the layer, the number is an estimate.
+- **Below Lc 5** the script reports do-not-use for every weight. Upstream `fontLookupAPCA()` returns weight labels as sizes there (a header-row bug), which this port does not copy.
 - **Tailwind extractor catches direct values only.** `var(--other)` chained references are not resolved. Inline the actual color first, or run the extractor against your *built* CSS (post-Tailwind), not the source.
 - **No CSS-in-JS / `@theme inline` token rewriting.** Reads raw `:root` / `.dark` blocks. Point it at the file Tailwind ultimately emits to the browser.
-- **Wide-gamut inputs clamp to sRGB.** `color(display-p3 1 0 0)` becomes `#ff0000` after clamp, which loses the actual P3 saturation. Output Lc reflects what an sRGB display would show, not what a P3 display would show. APCA-P3 (when it ships) will fix this; until then, treat P3 inputs as a sRGB approximation.
+- **Wide-gamut inputs clip to sRGB.** `color(display-p3 1 0 0)` becomes `#ff0000`, which loses the P3 saturation. apca-w3 0.1.9 has `displayP3toY()` for this; the script does not use it yet.
 
 ## When NOT to rely on this skill alone
 
-- **Legal accessibility audits (ADA, KWCAG, EN 301 549, Section 508).** Run a WCAG 2.x ratio checker alongside. APCA pass + WCAG 2.x AA pass is the safe combination.
+- **Legal accessibility audits (ADA, KWCAG, EN 301 549, Section 508).** Use the WCAG 2.x column as the compliance answer; contrast is only one of many success criteria.
 - **Audits for users with specific vision conditions.** APCA averages. For projects with known low-vision audiences (e.g. medical software, elder care), use vision-simulation tools in addition.
 - **Hi-fi typography evaluation.** APCA is one of three legs (contrast + typography + layout). Use this skill for the contrast leg, not as the whole audit.
-- **HDR / wide-gamut design pipelines.** Until APCA-P3 ships, this skill gives you a sRGB-equivalent answer, not a true wide-gamut answer.
+- **HDR / wide-gamut design pipelines.** This skill gives an sRGB-clipped answer, not a true wide-gamut answer.
 
 ## Algorithm provenance
 
-The APCA core (`apca_lc`) and `fontMatrixAscend` table are both ported verbatim from [`Myndex/apca-w3@0.1.9`](https://github.com/Myndex/apca-w3) (the canonical W3-licensed implementation). Constants are frozen at `0.0.98G-4g` per the upstream maintainer's stability commitment.
+The APCA core (`apca_lc`), the `fontMatrixAscend` / `fontDeltaAscend` tables and the `fontLookupAPCA()` interpolation are ported from [`Myndex/apca-w3@0.1.9`](https://github.com/Myndex/apca-w3) (the canonical implementation, under its own Limited W3 License). Constants are frozen at `0.0.98G-4g` per the upstream maintainer's stability commitment.
 
 If you want to know exactly *why* APCA exists and how it differs from WCAG 2.x ratio, the bundled deep-dives go further than most public docs:
 
 - [`references/APCA-ALGORITHM.md`](references/APCA-ALGORITHM.md) — the math, every constant explained, common reimplementation bugs, and what APCA does *not* do.
-- [`references/FONT-LOOKUP-TABLE.md`](references/FONT-LOOKUP-TABLE.md) — how to read `fontMatrixAscend`, why the cells aren't monotonic, sentinel values (999/777/0), and lookup edge cases.
+- [`references/FONT-LOOKUP-TABLE.md`](references/FONT-LOOKUP-TABLE.md) — how to read `fontMatrixAscend`, the sentinel values (999/777), the interpolation step by step, and edge cases.
 
 Upstream / external references:
 
 - [APCA documentation hub](https://git.apcacontrast.com/)
 - [The original SAPC-APCA repo](https://github.com/Myndex/SAPC-APCA)
-- [The Bronze Simple conformance table](http://apcaw3.myndex.com/)
+- [Bronze simple mode Lc levels](https://readtech.org/ARC/tests/bronze-simple-mode/)
 
 ## Repository layout
 
@@ -191,7 +193,7 @@ apca-contrast-skill/
 ├── SKILL.md             # Claude Code skill manifest (frontmatter + body)
 ├── scripts/
 │   ├── apca.py          # Main CLI entry point (parsers, APCA core, modes)
-│   └── _tables.py       # fontMatrixAscend, named colors, gamut matrices
+│   └── _tables.py       # fontMatrixAscend/DeltaAscend, named colors, gamut matrices
 ├── examples/
 │   ├── sample-globals.css       # shadcn/ui Neutral default theme
 │   ├── sample-batch.json        # mixed-format batch input
@@ -224,10 +226,9 @@ MIT — see [LICENSE](LICENSE). Third-party attribution for the APCA constants a
 
 Issues and PRs welcome. Areas of interest:
 
-- Additional `fontLookupAPCA` variants (non-body roles)
 - Resolving `var(--token)` chains in the Tailwind extractor
 - Other framework extractors (CSS-in-JS, vanilla extract, Style Dictionary)
-- Wide-gamut display targets (when APCA-P3 lands)
+- Display-P3 input via upstream `displayP3toY()` instead of clipping to sRGB
 
 ## Related skills
 
