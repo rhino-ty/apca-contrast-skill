@@ -1,7 +1,7 @@
 {
   "name": "apca-contrast",
-  "version": "1.0.1",
-  "description": "APCA-W3 v0.1.9 contrast measurement with fontLookupAPCA pass/fail, including Tailwind v4 / shadcn oklch token audits in light and dark mode.",
+  "version": "1.1.0",
+  "description": "APCA-W3 v0.1.9 contrast measurement with fontLookupAPCA pass/fail and the WCAG 2.x ratio, including Tailwind v4 / shadcn oklch token audits in light and dark mode.",
   "author": {
     "name": "Taeyeon Yoon",
     "url": "https://github.com/rhino-ty"

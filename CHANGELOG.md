@@ -8,6 +8,36 @@ The APCA core algorithm (`apca-w3@0.1.9`, constants `0.0.98G-4g`) is frozen
 upstream, so most changes here will be about the skill's surrounding tooling
 (parsers, extractors, output formats) rather than the math.
 
+## [1.1.0] — 2026-12-07
+
+### Fixed
+
+- Font lookup now ports apca-w3 `fontLookupAPCA()` instead of reading the
+  `fontMatrixAscend` cell at floor(Lc/5): interpolation with
+  `fontDeltaAscend`, the Lc 14.5 / 29.5 sentinel rules, and the unrounded Lc.
+  Lc 25–29.4 is no longer reported as text at 120px (upstream: non-text
+  only); sizes drop where the old read was too strict (Lc 44 @ 400: 60px →
+  46px, `#737373` on white: 19.5px → 19px).
+- `--reverse` returns the grey with the smallest |Lc| at or above the target
+  (white, 75: `#6f6f6f` Lc 74.8 → `#6e6e6e` Lc 75.2), tries the other
+  polarity, and exits 1 with the maximum reachable |Lc| when no grey gets there.
+- `--from-tailwind` audits each `X-foreground` on its own surface `X`
+  instead of on `--background`, and `.dark` inherits tokens it does not
+  redeclare.
+- An unparseable color exits 2 with a one-line error instead of a traceback.
+
+### Added
+
+- WCAG 2.x ratio next to every Lc (text, table and JSON `wcag2_ratio`).
+
+### Changed
+
+- Verdicts state only the lookup size (`Text ≥19px @ 400wt`); the old
+  body/large/headline labels were not from APCA.
+- SKILL.md cut from 153 to 50 lines; stale claims (APCA in WCAG 3, no alpha in
+  apca-w3, APCA-P3 pending, MIT upstream license) corrected across the docs.
+- Examples regenerated from the current shadcn neutral theme.
+
 ## [1.0.1] — 2026-12-07
 
 ### Added
@@ -61,5 +91,6 @@ upstream, so most changes here will be about the skill's surrounding tooling
 - This is the first public release. Algorithm output is byte-for-byte identical to `Myndex/apca-w3@0.1.9` for any input both implementations accept (modulo float round-off in the last decimal of Lc).
 - Python stdlib only — no `pip install` required.
 
+[1.1.0]: https://github.com/rhino-ty/apca-contrast-skill/releases/tag/v1.1.0
 [1.0.1]: https://github.com/rhino-ty/apca-contrast-skill/releases/tag/v1.0.1
 [1.0.0]: https://github.com/rhino-ty/apca-contrast-skill/releases/tag/v1.0.0
