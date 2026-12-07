@@ -557,7 +557,8 @@ TAILWIND_VAR_RE = re.compile(
 def extract_tailwind_tokens(css_path: str) -> Dict[str, Dict[str, str]]:
     """Parse Tailwind v4 globals.css and return {mode: {token: value}}.
 
-    Recognizes :root (light) and .dark blocks.
+    Recognizes :root (light) and .dark blocks. Dark starts from the light
+    values, because a token .dark does not redeclare inherits from :root.
     """
     with open(css_path) as f:
         css = f.read()
@@ -566,47 +567,53 @@ def extract_tailwind_tokens(css_path: str) -> Dict[str, Dict[str, str]]:
         mode = "dark" if selector == ".dark" else "light"
         for var, value in TAILWIND_VAR_RE.findall(body):
             value = value.strip()
-            if any(value.startswith(p) for p in ("oklch", "oklab", "rgb", "hsl", "#")):
+            if any(value.startswith(p) for p in ("oklch", "oklab", "rgb", "hsl", "#", "color(")):
                 modes[mode][var] = value
             elif value.lower() in NAMED_COLORS or value.lower() == "transparent":
                 modes[mode][var] = value
+    modes["dark"] = {**modes["light"], **modes["dark"]}
     return modes
 
 
+# Tokens drawn straight on the page background (links, errors, hint text).
+ON_BACKGROUND_TOKENS = ["foreground", "muted-foreground", "primary", "destructive", "border"]
+
+
+def tailwind_pairs(tokens: Dict[str, str], bg_token: str) -> List[Tuple[str, str]]:
+    """(fg, bg) token pairs to audit in one mode.
+
+    1. ON_BACKGROUND_TOKENS on bg_token.
+    2. Every X-foreground on X (shadcn's surface convention: primary-foreground
+       on primary, muted-foreground on muted, sidebar-foreground on sidebar...).
+       These are the pairs real components render; checking X-foreground on
+       the page background instead says nothing about the button or badge.
+    """
+    pairs = [(fg, bg_token) for fg in ON_BACKGROUND_TOKENS if fg in tokens]
+    for name in tokens:
+        surface = name[: -len("-foreground")] if name.endswith("-foreground") else None
+        if surface and surface in tokens and (name, surface) not in pairs:
+            pairs.append((name, surface))
+    return pairs
+
+
 def audit_tailwind(
-    css_path: str,
-    bg_token: str = "background",
-    fg_tokens: Optional[List[str]] = None,
+    css_path: str, bg_token: str = "background"
 ) -> Dict[str, List[Dict[str, Any]]]:
-    """Audit a Tailwind theme: pair each fg token against bg in both modes."""
+    """Audit a Tailwind theme: every pair from tailwind_pairs(), both modes."""
     modes = extract_tailwind_tokens(css_path)
-    fg_tokens = fg_tokens or [
-        "foreground",
-        "muted-foreground",
-        "primary",
-        "secondary-foreground",
-        "accent-foreground",
-        "destructive",
-        "card-foreground",
-        "popover-foreground",
-        "border",
-    ]
     audit: Dict[str, List[Dict[str, Any]]] = {}
     for mode, tokens in modes.items():
         if bg_token not in tokens:
             audit[mode] = [{"error": f"--{bg_token} not found in {mode}"}]
             continue
-        bg = tokens[bg_token]
         rows = []
-        for fg_name in fg_tokens:
-            if fg_name not in tokens:
-                continue
+        for fg_name, bg_name in tailwind_pairs(tokens, bg_token):
             try:
-                r = evaluate(tokens[fg_name], bg)
-                r["name"] = f"{fg_name} on {bg_token}"
+                r = evaluate(tokens[fg_name], tokens[bg_name])
+                r["name"] = f"{fg_name} on {bg_name}"
                 rows.append(r)
             except Exception as e:
-                rows.append({"name": fg_name, "error": str(e)})
+                rows.append({"name": f"{fg_name} on {bg_name}", "error": str(e)})
         audit[mode] = rows
     return audit
 
