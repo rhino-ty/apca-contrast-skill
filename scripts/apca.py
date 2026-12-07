@@ -345,6 +345,23 @@ def apca_lc_raw(txt_rgb: Tuple[int, int, int], bg_rgb: Tuple[int, int, int]) -> 
     return out * 100
 
 
+def wcag2_ratio(a_rgb: Tuple[int, int, int], b_rgb: Tuple[int, int, int]) -> float:
+    """WCAG 2.x contrast ratio, floored to 2 decimals (never rounds up to a pass).
+
+    Legal regimes (ADA, Section 508, EN 301 549, KWCAG) still cite this, not
+    APCA: AA = 4.5 for normal text, 3 for large text and UI components.
+    """
+    def lum(rgb: Tuple[int, int, int]) -> float:
+        lin = [
+            c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+            for c in (v / 255.0 for v in rgb)
+        ]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    hi, lo = sorted((lum(a_rgb), lum(b_rgb)), reverse=True)
+    return math.floor((hi + 0.05) / (lo + 0.05) * 100) / 100
+
+
 # ============================================================
 # fontLookupAPCA — port of apca-w3 0.1.9
 # ============================================================
@@ -497,6 +514,7 @@ def evaluate(fg_str: str, bg_str: str, *, matrix: bool = False) -> Dict[str, Any
         "composed_fg_rgb": list(composed_fg),
         "lc": lc,
         "polarity": "BoW" if lc_raw > 0 else "WoB" if lc_raw < 0 else "none",
+        "wcag2_ratio": wcag2_ratio(composed_fg, bg_rgb),
         "verdict": verdict_for(lc_raw),
         "min_size_per_weight": {
             f"w{w}": font_min_size(lc_raw, w) for w in TYPICAL_WEIGHTS
@@ -629,6 +647,7 @@ def format_single(r: Dict[str, Any]) -> str:
         f"Background: {r['bg_input']}  →  {bg_hex}",
         f"Lc:         {r['lc']:+.1f}  ({r['polarity']})",
         f"Verdict:    {r['verdict']}",
+        f"WCAG 2.x:   {r['wcag2_ratio']:.2f}:1  (AA: 4.5 text, 3 large text / UI)",
         "",
         "Min font size (px) per weight:",
     ]
@@ -660,15 +679,16 @@ def format_batch_table(results: List[Dict[str, Any]]) -> str:
         return "(no pairs)"
     name_w = max(len(r.get("name") or "") for r in results)
     name_w = max(name_w, 4)
-    header = f"| {'Name'.ljust(name_w)} | {'Lc':>6} | Verdict"
-    sep = f"|{'-' * (name_w + 2)}|{'-' * 8}|" + "-" * 50
+    header = f"| {'Name'.ljust(name_w)} | {'Lc':>6} | {'WCAG2':>7} | Verdict"
+    sep = f"|{'-' * (name_w + 2)}|{'-' * 8}|{'-' * 9}|" + "-" * 40
     rows = [header, sep]
     for r in results:
         name = (r.get("name") or "").ljust(name_w)
         if "error" in r:
-            rows.append(f"| {name} | {'ERR':>6} | {r['error']}")
+            rows.append(f"| {name} | {'ERR':>6} | {'':>7} | {r['error']}")
             continue
-        rows.append(f"| {name} | {r['lc']:+6.1f} | {r['verdict']}")
+        ratio = f"{r['wcag2_ratio']:.2f}:1"
+        rows.append(f"| {name} | {r['lc']:+6.1f} | {ratio:>7} | {r['verdict']}")
     return "\n".join(rows)
 
 
