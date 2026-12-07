@@ -30,11 +30,19 @@ Usage:
 import argparse
 import json
 import math
+import os
 import re
 import sys
 from typing import Optional, Tuple, List, Dict, Any
 
-from _tables import (
+# Import the sibling _tables module by this file's location rather than relying
+# on the script directory being on sys.path: `python3 -I` (isolated mode) drops
+# it, and so do some launchers that exec the file from another working dir.
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from _tables import (  # noqa: E402  (needs the sys.path entry above)
     CONTRAST_LEVELS,
     WEIGHTS,
     FONT_MATRIX_ASCEND,
