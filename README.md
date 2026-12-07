@@ -24,10 +24,13 @@ WCAG 2.x's contrast ratio is mathematically broken for modern displays — it ov
 ## Install
 
 ```bash
-npx skills add rhino-ty/apca-contrast-skill
+npx skills add rhino-ty/apca-contrast-skill -g   # all projects (~/.claude/skills)
+npx skills add rhino-ty/apca-contrast-skill      # this project only (.claude/skills)
 ```
 
 That's it. The skill auto-loads on the next Claude Code session and triggers when you ask about contrast, Lc, accessibility, design tokens, etc.
+
+The skill installs into a folder named `apca-contrast`. Commands below assume a global (`-g`) install at `~/.claude/skills/apca-contrast/`; for a project install, use `.claude/skills/apca-contrast/` from the project root instead.
 
 To verify:
 
@@ -58,7 +61,8 @@ Just ask in natural language. Example triggers:
 Or invoke the script directly:
 
 ```bash
-SCRIPT=~/.claude/skills/apca-contrast/scripts/apca.py
+SCRIPT=~/.claude/skills/apca-contrast/scripts/apca.py   # -g install
+# SCRIPT=.claude/skills/apca-contrast/scripts/apca.py   # project install, from the project root
 
 # 1. Single pair
 python3 $SCRIPT "#737373" "#fff"
