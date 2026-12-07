@@ -23,7 +23,7 @@ Usage:
   apca.py --json <fg> <bg>                   Single pair, JSON
   apca.py --batch pairs.json                 Batch from JSON
   apca.py --from-tailwind globals.css        Extract tokens from Tailwind v4 CSS
-  apca.py --reverse <bg> <target_lc>        Find a grey that hits target |Lc|
+  apca.py --reverse <bg> <target_lc>        Grey that reaches target |Lc|
 """
 
 import argparse
@@ -421,51 +421,38 @@ def size_weight_matrix(lc: float) -> List[Dict[str, Any]]:
 def reverse_apca(
     bg_rgb: Tuple[int, int, int], target_lc: float, polarity: str = "auto"
 ) -> Optional[Tuple[int, int, int]]:
-    """Binary-search a neutral grey foreground that hits target |Lc| on bg.
+    """Neutral grey foreground whose |Lc| on bg is the smallest value >= target.
 
     polarity:
-      'auto' — choose darker or lighter based on bg luminance
+      'auto' — dark text if bg luminance > 0.4, else light text; falls back
+               to the other polarity when the preferred one cannot reach
       'BoW'  — force dark text (positive Lc)
       'WoB'  — force light text (negative Lc)
 
-    Returns greyscale (r, r, r) or None if unreachable.
+    Returns greyscale (v, v, v), or None if no grey reaches the target.
     """
-    bg_y = srgb_to_y(bg_rgb)
-    if polarity == "auto":
-        polarity = "BoW" if bg_y > 0.4 else "WoB"
-
     target = abs(target_lc)
-    lo, hi = (0, bg_rgb[0]) if polarity == "BoW" else (bg_rgb[0], 255)
-    # Walk through the full grayscale range to be safe regardless of bg color
-    if polarity == "BoW":
-        lo, hi = 0, 255
+    best: Dict[str, Tuple[float, Tuple[int, int, int]]] = {}
+    for v in range(256):  # 256 candidates: exhaustive is cheaper than clever
+        fg = (v, v, v)
+        lc = apca_lc_raw(fg, bg_rgb)
+        pol = "BoW" if lc > 0 else "WoB"
+        if abs(lc) >= target and (pol not in best or abs(lc) < best[pol][0]):
+            best[pol] = (abs(lc), fg)
+    if polarity == "auto":
+        preferred = "BoW" if srgb_to_y(bg_rgb) > 0.4 else "WoB"
+        order = [preferred, "WoB" if preferred == "BoW" else "BoW"]
     else:
-        lo, hi = 0, 255
+        order = [polarity]
+    for pol in order:
+        if pol in best:
+            return best[pol][1]
+    return None
 
-    # Use bisection on V in 0..255 grey
-    best = None
-    best_diff = float("inf")
-    for _ in range(40):
-        mid = (lo + hi) // 2
-        fg = (mid, mid, mid)
-        lc = abs(apca_lc(fg, bg_rgb))
-        if abs(lc - target) < best_diff:
-            best_diff = abs(lc - target)
-            best = fg
-        if lc < target:
-            # Need more contrast → push grey further from bg
-            if polarity == "BoW":
-                hi = mid - 1  # darker
-            else:
-                lo = mid + 1  # lighter
-        else:
-            if polarity == "BoW":
-                lo = mid + 1
-            else:
-                hi = mid - 1
-        if lo > hi:
-            break
-    return best
+
+def max_grey_lc(bg_rgb: Tuple[int, int, int]) -> float:
+    """Largest |Lc| any neutral grey reaches on bg (black or white text)."""
+    return max(abs(apca_lc_raw((v, v, v), bg_rgb)) for v in (0, 255))
 
 
 # ============================================================
@@ -725,7 +712,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         bg_rgb, _ = parse_color(bg_str)
         fg = reverse_apca(bg_rgb, float(target))
         if fg is None:
-            print("No solution found", file=sys.stderr)
+            print(
+                f"No grey reaches |Lc| {target} on {bg_str}; "
+                f"the most any grey gets is {max_grey_lc(bg_rgb):.1f}",
+                file=sys.stderr,
+            )
             return 1
         lc = apca_lc(fg, bg_rgb)
         fg_hex = "#{:02x}{:02x}{:02x}".format(*fg)
