@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""APCA-W3 v0.1.9 contrast calculator with WCAG-equivalent verdicts.
+"""APCA-W3 v0.1.9 contrast calculator with fontLookupAPCA verdicts.
 
 Implements the Accessible Perceptual Contrast Algorithm (APCA-W3 0.1.9)
 including the official fontLookupAPCA table for precise pass/fail per
@@ -23,8 +23,7 @@ Usage:
   apca.py --json <fg> <bg>                   Single pair, JSON
   apca.py --batch pairs.json                 Batch from JSON
   apca.py --from-tailwind globals.css        Extract tokens from Tailwind v4 CSS
-  apca.py --reverse <bg> <target_lc> <weight> <size>
-                                              Find a color that hits target Lc
+  apca.py --reverse <bg> <target_lc>        Find a grey that hits target |Lc|
 """
 
 import argparse
@@ -46,6 +45,7 @@ from _tables import (  # noqa: E402  (needs the sys.path entry above)
     CONTRAST_LEVELS,
     WEIGHTS,
     FONT_MATRIX_ASCEND,
+    FONT_DELTA_ASCEND,
     NAMED_COLORS,
     P3_TO_SRGB_LINEAR,
     REC2020_TO_SRGB_LINEAR,
@@ -318,6 +318,11 @@ def srgb_to_y(rgb: Tuple[int, int, int]) -> float:
 
 
 def apca_lc(txt_rgb: Tuple[int, int, int], bg_rgb: Tuple[int, int, int]) -> float:
+    """Signed Lc rounded to 0.1 for display. Use apca_lc_raw() for lookups."""
+    return round(apca_lc_raw(txt_rgb, bg_rgb), 1)
+
+
+def apca_lc_raw(txt_rgb: Tuple[int, int, int], bg_rgb: Tuple[int, int, int]) -> float:
     """Return signed Lc. Positive = dark text on light bg, negative = inverse."""
     txt_y = srgb_to_y(txt_rgb)
     bg_y = srgb_to_y(bg_rgb)
@@ -337,32 +342,53 @@ def apca_lc(txt_rgb: Tuple[int, int, int], bg_rgb: Tuple[int, int, int]) -> floa
         sapc = (bg_y ** REV_BG - txt_y ** REV_TXT) * SCALE_WOB
         out = 0.0 if sapc > -LO_CLIP else (sapc + LO_WOB_OFFSET)
 
-    return round(out * 100, 1)
+    return out * 100
 
 
 # ============================================================
-# fontLookupAPCA — official table lookup
+# fontLookupAPCA — port of apca-w3 0.1.9
 # ============================================================
-def _round_lc_to_table(lc_abs: float) -> int:
-    """Round abs(Lc) down to nearest 5 within table bounds."""
-    lc = max(0.0, min(125.0, lc_abs))
-    return int(lc // 5) * 5
+NON_TEXT, DO_NOT_USE = 777, 999
+
+
+def font_lookup(lc: float) -> List[float]:
+    """Port of apca-w3 0.1.9 fontLookupAPCA(): minimum px for weights 100..900.
+
+    777 = non-text / spot text only, 999 = do not use. Pass the unrounded Lc:
+    upstream interpolates within the 5-Lc row, so rounding first can shift
+    a size by 0.5px at row edges.
+    """
+    c = abs(lc)
+    # Upstream row index is floor(c/5) into a table whose row 0 is a header,
+    # so the data row is index-1. For 0 < c < 5 upstream lands on the header
+    # row and returns the weight labels (500..900) as "sizes"; treat as 999.
+    index = 1 if c == 0 else int(c * 0.2)
+    if index < 1:
+        return [float(DO_NOT_USE)] * len(WEIGHTS)
+    row = min(index - 1, len(CONTRAST_LEVELS) - 1)
+    score_adj = (c - CONTRAST_LEVELS[row]) * 0.2
+    sizes = []
+    for cell, delta in zip(FONT_MATRIX_ASCEND[row], FONT_DELTA_ASCEND[row]):
+        if cell > 400:  # sentinel kept as-is
+            sizes.append(float(cell))
+        elif c < 14.5:
+            sizes.append(float(DO_NOT_USE))
+        elif c < 29.5:
+            sizes.append(float(NON_TEXT))
+        elif cell > 24:  # whole px above 24px (JS Math.round: half rounds up)
+            sizes.append(float(math.floor(cell - delta * score_adj + 0.5)))
+        else:  # 0.5px steps at or below 24px
+            sizes.append(cell - int(2.0 * delta * score_adj) * 0.5)
+    return sizes
 
 
 def font_min_size(lc: float, weight: int) -> Optional[float]:
-    """Return minimum body font-size (px) that passes for given Lc and weight.
-    None means non-conformant at this weight (777/999 sentinel)."""
+    """Minimum font size (px) for this Lc and weight; None for 777/999."""
     if weight not in WEIGHTS:
         # Snap to nearest valid weight
         weight = min(WEIGHTS, key=lambda w: abs(w - weight))
-    lc_key = _round_lc_to_table(abs(lc))
-    if lc_key not in CONTRAST_LEVELS:
-        return None
-    row = FONT_MATRIX_ASCEND[CONTRAST_LEVELS.index(lc_key)]
-    cell = row[WEIGHTS.index(weight)]
-    if cell in (0, 777, 999):
-        return None
-    return float(cell)
+    size = font_lookup(lc)[WEIGHTS.index(weight)]
+    return None if size in (NON_TEXT, DO_NOT_USE) else size
 
 
 def passes_at(lc: float, size_px: float, weight: int) -> bool:
@@ -443,27 +469,20 @@ def reverse_apca(
 
 
 # ============================================================
-# Verdict (Bronze-style summary, derived from fontLookupAPCA)
+# Verdict (fontLookupAPCA at weight 400)
 # ============================================================
 def verdict_for(lc: float) -> str:
-    """Human-readable verdict using fontLookupAPCA at weight=400."""
-    abs_lc = abs(lc)
-    min_size = font_min_size(lc, 400)
-    if min_size is None:
-        if abs_lc < 15:
-            return "Fail — insufficient contrast"
-        if abs_lc < 30:
-            return "Fail for text — decorative / disabled UI only"
-        return "Fail for body text — non-text UI / large headlines only"
-    if min_size <= 12:
-        return f"Pass — body text any size (≥{min_size:g}px @ 400wt)"
-    if min_size <= 14:
-        return f"Pass — body text ≥{min_size:g}px @ 400wt"
-    if min_size <= 16:
-        return f"Pass — body minimum ≥{min_size:g}px @ 400wt"
-    if min_size <= 18:
-        return f"Pass — large text only ≥{min_size:g}px @ 400wt"
-    return f"Pass — headlines only ≥{min_size:g}px @ 400wt"
+    """Human-readable verdict using fontLookupAPCA at weight=400.
+
+    States only what the lookup says (a minimum size). Whether that size is
+    fine for body text is a separate Bronze-level question (Lc 75 minimum).
+    """
+    size = font_lookup(lc)[WEIGHTS.index(400)]
+    if size == DO_NOT_USE:
+        return "Fail — too low for anything"
+    if size == NON_TEXT:
+        return "Fail for text — non-text / spot only"
+    return f"Text ≥{size:g}px @ 400wt"
 
 
 # ============================================================
@@ -480,7 +499,8 @@ def evaluate(fg_str: str, bg_str: str, *, matrix: bool = False) -> Dict[str, Any
     fg_composited = fg_alpha < 1.0
     composed_fg = composite(fg_rgb, fg_alpha, bg_rgb) if fg_composited else fg_rgb
 
-    lc = apca_lc(composed_fg, bg_rgb)
+    lc_raw = apca_lc_raw(composed_fg, bg_rgb)
+    lc = round(lc_raw, 1)
 
     result = {
         "fg_input": fg_str,
@@ -489,15 +509,15 @@ def evaluate(fg_str: str, bg_str: str, *, matrix: bool = False) -> Dict[str, Any
         "bg_rgb": list(bg_rgb),
         "composed_fg_rgb": list(composed_fg),
         "lc": lc,
-        "polarity": "BoW" if lc > 0 else "WoB" if lc < 0 else "none",
-        "verdict": verdict_for(lc),
+        "polarity": "BoW" if lc_raw > 0 else "WoB" if lc_raw < 0 else "none",
+        "verdict": verdict_for(lc_raw),
         "min_size_per_weight": {
-            f"w{w}": font_min_size(lc, w) for w in TYPICAL_WEIGHTS
+            f"w{w}": font_min_size(lc_raw, w) for w in TYPICAL_WEIGHTS
         },
         "alpha_compositing_used": fg_composited or bg_composited,
     }
     if matrix:
-        result["size_weight_matrix"] = size_weight_matrix(lc)
+        result["size_weight_matrix"] = size_weight_matrix(lc_raw)
     return result
 
 
@@ -753,4 +773,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (ValueError, OSError) as e:  # bad color / unreadable file: no traceback
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(2)

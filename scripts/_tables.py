@@ -11,15 +11,14 @@ Tables are kept verbatim from upstream so behavior matches the canonical library
 # ============================================================
 # fontLookupAPCA — apca-w3 0.1.9 (verbatim, Ascend variant)
 # ============================================================
-# Cell semantics (per Myndex):
-#   999 — absolute non-text (font cannot be used at any size for any role)
-#   777 — non-conformance (does not meet minimum APCA at this Lc/weight)
-#     0 — not applicable / unused
-#  >0  — minimum body-text font size in px for that (Lc, weight) cell
+# Cell semantics (upstream comments):
+#   999 — prohibited, too low contrast: do not use for anything
+#   777 — non-text (and spot text) only at this weight
+#   else — minimum font size in px (reference font: Barlow)
 #
-# To check pass/fail at a specific size:
-#   round abs(Lc) to nearest 5, look up [Lc, weight] cell, then
-#   pass if cell is a number > 0 AND requested size >= cell value.
+# Upstream does not read a cell directly: fontLookupAPCA() picks the row at
+# floor(|Lc| / 5) and interpolates toward the next row with FONT_DELTA_ASCEND.
+# apca.font_lookup() ports that; see it for the exact rules.
 
 CONTRAST_LEVELS = [
     0, 10, 15, 20, 25, 30, 35, 40, 45, 50,
@@ -56,6 +55,35 @@ FONT_MATRIX_ASCEND = [
     [ 34.5, 22.5, 17.25, 12.5, 11.875, 11.25, 10.625, 14.5, 16.5],  # Lc 115
     [ 33,   21,   16.5, 11,    10.75, 10.5,  10.25, 13,   15],   # Lc 120
     [ 32,   20,   16,   10,    10,    10,    10,    12,   14],   # Lc 125
+]
+
+# fontDeltaAscend — per-cell size drop across one 5-Lc row (verbatim)
+FONT_DELTA_ASCEND = [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],                       # Lc 0
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],                       # Lc 10
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],                       # Lc 15
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],                       # Lc 20
+    [0, 0, 0, 12, 12, 12, 24, 24, 24],                 # Lc 25
+    [0, 0, 12, 12, 36, 36, 24, 24, 24],                # Lc 30
+    [0, 12, 12, 36, 24, 18, 16, 16, 16],               # Lc 35
+    [12, 12, 24, 18, 16, 14, 8, 8, 8],                 # Lc 40
+    [12, 24, 12, 10, 4, 4, 3, 3, 3],                   # Lc 45
+    [16, 12, 12, 4, 4, 3, 3, 3, 3],                    # Lc 50
+    [8, 12, 6, 4, 3, 3, 2, 2, 0],                      # Lc 55
+    [4, 2, 10, 2.25, 2, 1, 1, 0, 0],                   # Lc 60
+    [4, 2, 4, 2.25, 1, 1, 0.5, 0, 0],                  # Lc 65
+    [4, 2, 4, 1.5, 2, 1, 0.5, 0, 0],                   # Lc 70
+    [4, 3.75, 1, 0.75, 0.188, 0.188, 0, 0, 0],         # Lc 75
+    [4, 3.75, 1, 0.75, 0.188, 0.188, 0, 0, 0],         # Lc 80
+    [4, 2.5, 1, 0.5, 0.125, 0.125, 0, 0, 0],           # Lc 85
+    [3, 4, 1.5, 0.5, 0.5, 0.5, 0.5, 0, 0],             # Lc 90
+    [3, 1.5, 1, 0.5, 0.5, 0.5, 0.5, 0, 0],             # Lc 95
+    [3, 1.5, 0.5, 0.5, 0.5, 0.5, 1, 0, 0],             # Lc 100
+    [3, 1, 0, 0.5, 1, 1, 1, 0, 0],                     # Lc 105
+    [1.5, 1.5, 0.75, 1.5, 1.125, 0.75, 0.375, 1.5, 1.5],  # Lc 110
+    [1.5, 1.5, 0.75, 1.5, 1.125, 0.75, 0.375, 1.5, 1.5],  # Lc 115
+    [1, 1, 0.5, 1, 0.75, 0.5, 0.25, 1, 1],             # Lc 120
+    [0, 0, 0, 0, 0, 0, 0, 0, 0],                       # Lc 125
 ]
 
 
