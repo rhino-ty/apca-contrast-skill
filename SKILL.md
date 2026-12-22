@@ -25,7 +25,7 @@ python3 "$APCA" --reverse <bg> <target_lc>                 # neutral grey with t
 Add `--json` when you will post-process the numbers. Exit codes: 0 measured, 1 nothing measured or no color found, 2 unreadable color or file.
 
 - Colors: hex, `rgb()`, `hsl()`, `oklch()`, `oklab()`, `color(srgb | srgb-linear | display-p3 | rec2020 …)`, named colors, and shadcn v3 bare HSL channels in a theme file. Not supported (exits 2): `lab()`, `lch()`, `hwb()`, `color-mix()`, relative color syntax, `none`. `var()` works only inside `--from-tailwind` and `--tokens`.
-- `--from-tailwind` reads `:root`, `:host`, `html`, `.dark`, `[data-theme=dark]` and `@media (prefers-color-scheme: dark)` with CSS cascade order, resolves `var()` through the file, `@theme` and the project's `node_modules/tailwindcss/theme.css`. It audits `foreground`, `muted-foreground`, `primary`, `destructive` on `--background` (change with `--bg-token`), every `X-foreground` on `X`, and `muted-foreground` on card, popover, secondary and accent. Lines starting `skipped` are tokens it could not read: measure them by hand or with `--tokens`, never drop them silently.
+- `--from-tailwind` reads `:root`, `:host`, `html`, `.dark`, `[data-theme=dark]` and `@media (prefers-color-scheme: dark)` with CSS cascade order, resolves `var()` through the file, `@theme` and the project's `node_modules/tailwindcss/theme.css`. It audits `foreground`, `muted-foreground`, `primary`, `destructive` on `--background` (change with `--bg-token`), every `X-foreground` on `X`, and `muted-foreground` on card, popover, secondary and accent. Lines starting `skipped` are tokens it could not read: measure them by hand or with `--tokens`, or name each pair they leave unmeasured, never drop them silently. Other text uses (accent or link text on the page, a token a fix changes) are not in this list: measure them with `--tokens`, and re-measure every pair a suggested token change touches.
 - `--suggest` moves OKLCH lightness only, keeps hue, lowers chroma only to stay in sRGB, and re-measures the printed value. `--target both` (default) means WCAG AA for that size plus APCA Bronze for `--role` (default content, Lc 60, or large for WCAG large text). Use `--target wcag` or `apca` for one side, `--target lookup` for the strict font table. `--change bg` moves the background; when the text side cannot pass, the script prints a background alternative.
 
 ## Reading a result
@@ -39,17 +39,18 @@ Each pair gives three readings. Report them separately. Passing one is not passi
 | fontLookupAPCA | Minimum px per weight for this Lc (reference font Barlow) | How large must it be? The strictest reading |
 
 - APCA Lc is signed: + is dark text on light, − is light text on dark. Keep the sign when quoting (`Lc -51.2`).
-- The font lookup is strict. No color pair passes below these sizes: weight 400 14.5px, 500 14px, 600 13px, 700 12px for dark text on white. White on black allows 500 13.5px, 600 12.5px, 700 11.5px. For smaller text say no color passes the lookup, and do not invent an Lc that would.
+- The font lookup is strict. No color pair passes below these sizes: weight 400 14.5px, 500 14px, 600 13px, 700 12px for dark text on white. White on black allows 500 13.5px, 600 12.5px, 700 11.5px. For smaller text say no color passes the lookup, and do not invent an Lc that would. These floors are for pure black or white text: before suggesting a size or weight for a given color, read that pair's `Min font size per weight` from the script.
 - Below Lc 30, say "fails", not a number to one decimal.
 - `border` is reported as decorative and not judged. `input` and `ring` show their WCAG ratio against 3:1, which WCAG 2.1 SC 1.4.11 requires only when that line is the control's only visual cue.
 
 ## Reporting
 
 - Lead with what fails, for which use (size, weight, role) and in which mode, then the fix. A table alone is not an answer.
+- Say once how the numbers were measured: WCAG 2.x ratio and APCA-W3 0.1.9 Lc from the bundled script.
 - For a design or readability question, lead with APCA Bronze. For compliance, audit, public-sector delivery, KWCAG, ADA, Section 508 or EN 301 549, lead with WCAG AA: every one of them cites WCAG 2.x, none accepts APCA.
 - Say where the two disagree. WCAG overrates light text on dark (shadcn dark `muted-foreground`: 7.66:1 but Lc -51.2) and underrates white on saturated mid-tones (white on `#F97316`: 2.80:1 but Lc -58.4).
 - Put each token's light and dark values side by side, and measure text on the surface it actually sits on: shadcn's light `muted-foreground` passes on `background` (4.74:1) and fails on `muted` (4.34:1).
-- Give a fix with `--suggest` and the target it meets. Offer the background side when the text cannot pass.
+- Give a fix with `--suggest` and the target it meets. Offer the background side when the text cannot pass. `--suggest` keeps the hue, so "cannot pass" means no color of that hue: measure black and white text too before saying the text color cannot change.
 - Compliance facts: Section 508 and AODA cite WCAG 2.0, which has no 3:1 rule for UI components (that is 1.4.11, WCAG 2.1+). The ADA Title II rule and EN 301 549 V3.2.1 cite WCAG 2.1 AA. KWCAG 2.2 asks 4.5:1, or 3:1 for 18pt or bold 14pt text. The WCAG 3 drafts leave the contrast method "to be determined" and do not name APCA.
 - Color alone must not carry meaning (WCAG 1.4.1). This script does not simulate color vision deficiency: for status colors, say so and suggest a second cue.
 
