@@ -6,7 +6,9 @@
 
 Given `|Lc|`, the minimum font size in px for each weight 100–900. The reference font upstream is Barlow; other faces with a different x-height or stroke need judgment.
 
-It does not say what the text is for. Role floors (Lc 75 for body text, 60 for other content text, 45 for large text) come from APCA's Bronze simple mode and must hold as well.
+It does not say what the text is for. Role floors come from APCA's Bronze simple mode (ARC, draft/beta): Lc 90 preferred body text, 75 minimum body text, 60 minimum other content text, 45 large text, 30 minimum for any text, 15 the invisibility point. The script reports them as a separate `APCA Bronze` reading.
+
+The lookup is strict. No color pair passes it below 14.5px at weight 400 (dark text on white at Lc 106, or white on black at Lc 107.9); at 500, 600 and 700 the floors are 14, 13 and 12px for dark on white and 13.5, 12.5 and 11.5px for white on black. Chrome DevTools uses an older table, so its sizes can differ.
 
 ## Table shape and cell values
 
