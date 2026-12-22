@@ -1,6 +1,6 @@
 {
   "name": "apca-color-contrast",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Color contrast from a bundled script: WCAG 2.x ratio with AA, APCA Lc with its Bronze level and the fontLookupAPCA size, the nearest passing color with the hue kept, and Tailwind v4 / shadcn theme audits in light and dark mode.",
   "author": {
     "name": "Taeyeon Yoon",

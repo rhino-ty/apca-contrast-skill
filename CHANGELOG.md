@@ -4,9 +4,70 @@ All notable changes to this skill are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-The APCA core algorithm (`apca-w3@0.1.9`, constants `0.0.98G-4g`) is frozen
-upstream, so most changes here will be about the skill's surrounding tooling
-(parsers, extractors, output formats) rather than the math.
+The APCA core (`apca-w3@0.1.9`, constants `0.0.98G-4g`) is fixed upstream,
+so most changes here are about the surrounding tooling (parsers, extractors,
+readings, output) rather than the math.
+
+## [2.0.0] — 2026-12-22
+
+Renamed from `apca-contrast` (repository `apca-contrast-skill`) to
+`apca-color-contrast`: repository, plugin and skill. The old GitHub address
+redirects, and the rhino-ty marketplace maps the old plugin name to the new
+one. Every 1.1.0 mode, flag and JSON key remains; some values, the border
+verdict and the table header changed (see Fixed and Changed). The major
+version is for the name.
+
+### Added
+
+- `WCAG AA` and `APCA Bronze` readings next to every pair (text, tables and
+  JSON `wcag2_aa`, `apca_bronze`). With `--size` / `--weight` (or `size` /
+  `weight` in a batch pair) the AA reading is pass/fail for that text, using
+  WCAG large text (24px, or 18.66px bold), and JSON adds `lookup_pass`.
+- `--suggest`: the nearest color that meets `--target` (default WCAG AA plus
+  APCA Bronze for `--role`), keeping the OKLCH hue, lowering chroma only to
+  stay in sRGB, and re-measuring the printed value. `--change bg` moves the
+  background; when the text side cannot pass, a background alternative is
+  printed. With `--from-tailwind`, one value per failing token that passes on
+  every surface the token was measured on.
+- `--tokens <css>`: measure `--batch` pairs or a single pair named by token
+  (`--bg`, `var(--text-muted)`) in each mode the file defines.
+- Theme audits also measure `muted-foreground` on card, popover, secondary
+  and accent, and show `input` / `ring` against 3:1 (WCAG 1.4.11) as
+  information.
+
+### Fixed
+
+- `@media (prefers-color-scheme: dark)` no longer overwrites light values.
+  The theme reader strips comments, follows brace depth, reads selector lists
+  (`:root, :host`), `[data-theme=dark]`, `html.dark` and a last declaration
+  without `;`, and applies cascade order (specificity, then source order).
+- Translucent surfaces are blended over the mode's page background, not over
+  white (dark `--muted: oklch(1 0 0 / 5%)` read Lc +66.7, it is -33.5), and
+  tables say `measured as #…`.
+- `var()` resolves through the file, `@theme` and the project's
+  `node_modules/tailwindcss/theme.css`. What it cannot read is listed as
+  `skipped`. Without dark tokens the audit says so instead of repeating the
+  light table. An audit that measures nothing exits 1, and a missing
+  background token lists the tokens it read.
+- shadcn v3 bare HSL channels (`0 0% 100%`) are read.
+- `--reverse` honors background alpha.
+- `rgb()` numbers are on the CSS 0–255 scale (`rgb(0.5, 0.5, 0.5)` is near
+  black, not `#808080`).
+- `rec2020` uses its CSS Color 4 transfer function, a pure 2.4 gamma
+  (0.5 grey: `#808080` → `#787878`).
+- Alpha blending rounds as apca-w3 `alphaBlend()` does (17 of 20,771 test
+  pairs were one step off).
+
+### Changed
+
+- `border` is reported as decorative and not judged as text.
+- SKILL.md, README and references rewritten around three readings: WCAG AA
+  for compliance, APCA Bronze for readability, the font lookup as the strict
+  view. Corrected: Lc 30 is the minimum for any text including spot-readable
+  text (1.1.0 said spot text could go below it); Section 508 and AODA cite
+  WCAG 2.0, the ADA Title II rule and EN 301 549 V3.2.1 cite WCAG 2.1;
+  the WCAG 3 drafts leave the contrast method to be determined.
+- NOTICE summarizes the upstream license and trademark conditions.
 
 ## [1.1.0] — 2026-12-07
 
@@ -91,6 +152,7 @@ upstream, so most changes here will be about the skill's surrounding tooling
 - This is the first public release. Algorithm output is byte-for-byte identical to `Myndex/apca-w3@0.1.9` for any input both implementations accept (modulo float round-off in the last decimal of Lc).
 - Python stdlib only — no `pip install` required.
 
-[1.1.0]: https://github.com/rhino-ty/apca-contrast-skill/releases/tag/v1.1.0
-[1.0.1]: https://github.com/rhino-ty/apca-contrast-skill/releases/tag/v1.0.1
-[1.0.0]: https://github.com/rhino-ty/apca-contrast-skill/releases/tag/v1.0.0
+[2.0.0]: https://github.com/rhino-ty/apca-color-contrast/compare/v1.1.0...v2.0.0
+[1.1.0]: https://github.com/rhino-ty/apca-color-contrast/compare/v1.0.1...v1.1.0
+[1.0.1]: https://github.com/rhino-ty/apca-color-contrast/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/rhino-ty/apca-color-contrast/releases/tag/v1.0.0
