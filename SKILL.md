@@ -1,11 +1,11 @@
 ---
 name: apca-contrast
-description: Calculate APCA Lc contrast scores (APCA-W3 v0.1.9) and look up exact pass/fail per font size and weight using the official fontLookupAPCA table, with the WCAG 2.x ratio alongside. Audits Tailwind v4 / shadcn globals.css automatically (:root and .dark side-by-side), supports every CSS color notation (hex, rgb/rgba, hsl/hsla, oklch, oklab, color() with display-p3 / rec2020 / srgb / srgb-linear, and 148 named colors), handles alpha compositing, and offers Reverse APCA (find a grey that hits a target Lc on a given background). Use this skill whenever the user asks to measure, audit, or check color contrast — design system tokens, light/dark mode color audits, the contrast part of an accessibility review, shadcn/Tailwind oklch tokens, "is this text readable on this background?" questions. Trigger even when the user only says "contrast", "Lc", "APCA", "대비", "가독성", or pastes a text/background color pair without naming APCA. Not for non-color accessibility checks (keyboard, ARIA, focus order).
+description: Measure and fix text/background color contrast with a bundled script, not mental math. Gives the WCAG 2.x ratio with an AA reading (the legal answer), APCA Lc with its Bronze role level (the readability answer), and the fontLookupAPCA minimum size per weight. Suggests the nearest passing color that keeps the hue (OKLCH lightness), audits Tailwind v4 / shadcn globals.css in light and dark mode (var() tokens, translucent surfaces, prefers-color-scheme, text on card / muted / popover), and reads hex, rgb, hsl, oklch, oklab, color(display-p3 / rec2020 / srgb), named colors. Use when the user asks whether text is readable on a background, pastes a color pair, audits design tokens or a dark mode, prepares an accessibility review (KWCAG, ADA, Section 508, EN 301 549), or says contrast, 4.5:1, Lc, APCA, 대비, 명도 대비, 가독성, 글자색, 배경색, 잘 보여, 읽혀, 흐려 보여, 웹 접근성 검수. Not for keyboard, ARIA, focus order or other non-color accessibility checks.
 ---
 
-# APCA Contrast Calculator
+# Color contrast: WCAG 2.x and APCA
 
-`scripts/apca.py` (next to this file, Python stdlib only) ports apca-w3 0.1.9, the latest release on npm (Jul 2022; algorithm constants 0.0.98G-4g). Run it instead of computing APCA yourself: the soft black clamp, polarity exponents and the interpolated font lookup are easy to get subtly wrong from memory.
+`scripts/apca.py` (next to this file, Python stdlib only) measures every pair. Run it instead of computing contrast yourself: the WCAG ratio, APCA's soft black clamp and polarity exponents, the font lookup interpolation and oklch conversion are easy to get wrong from memory, and an LLM's remembered thresholds are often invented.
 
 ```bash
 APCA="<this skill's base directory>/scripts/apca.py"
@@ -14,37 +14,50 @@ APCA="<this skill's base directory>/scripts/apca.py"
 ## Commands
 
 ```bash
-python3 "$APCA" "<fg>" "<bg>"                    # one pair; add --matrix for a size×weight grid
-python3 "$APCA" --from-tailwind <globals.css>    # whole theme, light + dark
-python3 "$APCA" --batch pairs.json               # [{name, fg, bg}, ...] or {background, tokens:{name: fg}}
-python3 "$APCA" --reverse <bg> <target_lc>       # grey with the smallest |Lc| >= target
+python3 "$APCA" "<fg>" "<bg>" [--size 14 --weight 400]   # one pair; --matrix adds a size × weight grid
+python3 "$APCA" --suggest "<fg>" "<bg>" --size 14          # nearest passing color, hue kept
+python3 "$APCA" --from-tailwind <globals.css> [--suggest]  # whole theme, light + dark
+python3 "$APCA" --batch pairs.json                         # [{name, fg, bg, size?, weight?}, ...]
+python3 "$APCA" --tokens <theme.css> --batch pairs.json    # pairs named by token (--bg, var(--text-muted))
+python3 "$APCA" --reverse <bg> <target_lc>                 # neutral grey with the smallest |Lc| >= target
 ```
 
-Add `--json` to any command when you will post-process the numbers.
+Add `--json` when you will post-process the numbers. Exit codes: 0 measured, 1 nothing measured or no color found, 2 unreadable color or file.
 
-- Any CSS color string works (hex, `rgb()`, `hsl()`, `oklch()`, `oklab()`, `color(display-p3 …)`, named). Not supported: `var(--x)`, `none` components, relative color syntax. Resolve those first.
-- Per pair the script prints signed Lc (+ = dark text on light, − = light on dark), the WCAG 2.x ratio, and the minimum px per weight 400–700 from fontLookupAPCA.
-- `--from-tailwind` reads `:root` and `.dark` (dark inherits undeclared tokens from `:root`). It audits `foreground`, `muted-foreground`, `primary`, `destructive`, `border` on `--background` (change with `--bg-token card`), plus every `X-foreground` on `X` it finds (`primary-foreground` on `primary`, `muted-foreground` on `muted`, `sidebar-*` ...). Other pairs your UI actually renders (e.g. `muted-foreground` on `card`) need `--batch`.
-- `--reverse` exits 1 and prints the maximum reachable |Lc| when no grey reaches the target (mid-tone backgrounds).
+- Colors: hex, `rgb()`, `hsl()`, `oklch()`, `oklab()`, `color(srgb | srgb-linear | display-p3 | rec2020 …)`, named colors, and shadcn v3 bare HSL channels in a theme file. Not supported (exits 2): `lab()`, `lch()`, `hwb()`, `color-mix()`, relative color syntax, `none`. `var()` works only inside `--from-tailwind` and `--tokens`.
+- `--from-tailwind` reads `:root`, `:host`, `html`, `.dark`, `[data-theme=dark]` and `@media (prefers-color-scheme: dark)` with CSS cascade order, resolves `var()` through the file, `@theme` and the project's `node_modules/tailwindcss/theme.css`. It audits `foreground`, `muted-foreground`, `primary`, `destructive` on `--background` (change with `--bg-token`), every `X-foreground` on `X`, and `muted-foreground` on card, popover, secondary and accent. Lines starting `skipped` are tokens it could not read: measure them by hand or with `--tokens`, never drop them silently.
+- `--suggest` moves OKLCH lightness only, keeps hue, lowers chroma only to stay in sRGB, and re-measures the printed value. `--target both` (default) means WCAG AA for that size plus APCA Bronze for `--role` (default content, Lc 60, or large for WCAG large text). Use `--target wcag` or `apca` for one side, `--target lookup` for the strict font table. `--change bg` moves the background; when the text side cannot pass, the script prints a background alternative.
 
-## Reading the result: two separate questions
+## Reading a result
 
-1. **Is the Lc enough for this role?** APCA's Bronze simple mode (readtech.org ARC) sets a floor per role: Lc 90 preferred for body text, **75 minimum for body text** (paragraphs, columns), 60 minimum for other content text, 45 for large text (>36px). Below 30, text is spot/non-text only. Below 15, nothing.
-2. **Is the font big and heavy enough for this Lc?** That is what the verdict and `min_size_per_weight` answer (fontLookupAPCA, reference font Barlow). `Text ≥19px @ 400wt` means 19px at weight 400 is the smallest size that passes; heavier weights pass smaller.
+Each pair gives three readings. Report them separately. Passing one is not passing the others.
 
-A token passes for a use only if both hold. Example: Lc 72.9 gives `≥19px @ 400`, so a 16px caption fails the lookup, and even at 19px+ the color misses the Lc 75 floor for body paragraphs.
+| Reading | Rule | Question it answers |
+|---|---|---|
+| WCAG AA | 4.5:1 for text, 3:1 for large text (18pt ≈ 24px, or 14pt ≈ 18.66px bold). Without `--size`: `text`, `large only` or `fail` | Does it meet the standard laws and audits cite? |
+| APCA Bronze | \|Lc\| 90 preferred body text, 75 minimum body text (paragraphs), 60 minimum other content text, 45 large text (about 36px, or 24px bold), 30 minimum for any text including spot-readable text, 15 the invisibility point for non-text | Is it comfortable to read for this role? |
+| fontLookupAPCA | Minimum px per weight for this Lc (reference font Barlow) | How large must it be? The strictest reading |
+
+- APCA Lc is signed: + is dark text on light, − is light text on dark. Keep the sign when quoting (`Lc -51.2`).
+- The font lookup is strict. No color pair passes below these sizes: weight 400 14.5px, 500 14px, 600 13px, 700 12px for dark text on white. White on black allows 500 13.5px, 600 12.5px, 700 11.5px. For smaller text say no color passes the lookup, and do not invent an Lc that would.
+- Below Lc 30, say "fails", not a number to one decimal.
+- `border` is reported as decorative and not judged. `input` and `ring` show their WCAG ratio against 3:1, which WCAG 2.1 SC 1.4.11 requires only when that line is the control's only visual cue.
 
 ## Reporting
 
-- Lead with which tokens fail for which use (size, weight, role), not with the raw table.
-- For light/dark audits, put each token's two modes side by side. Colors tuned on a light page often drop in dark mode: in shadcn's neutral theme `muted-foreground` goes from Lc 72.9 to −51.2 and `destructive` from 70.1 to −47.4.
-- Say where APCA and WCAG 2.x disagree. The ratio overrates light text on dark backgrounds (Lc −47.4 at 6.85:1) and underrates white on saturated mid-tones (white on `#ff6600`: 2.93:1 but Lc −60.1).
-- If the user mentions compliance, audit, KWCAG, ADA, Section 508, EN 301 549, or public-sector delivery: those cite WCAG 2.x AA (4.5:1 text, 3:1 large text and UI), not APCA. Report the WCAG 2.x column as the compliance answer and APCA as the design-quality answer. APCA is not in the current WCAG 3 draft either (removed July 2023, method still undecided).
-- Quote Lc below 30 as "fails", not to one decimal: the model is least precise there.
+- Lead with what fails, for which use (size, weight, role) and in which mode, then the fix. A table alone is not an answer.
+- For a design or readability question, lead with APCA Bronze. For compliance, audit, public-sector delivery, KWCAG, ADA, Section 508 or EN 301 549, lead with WCAG AA: every one of them cites WCAG 2.x, none accepts APCA.
+- Say where the two disagree. WCAG overrates light text on dark (shadcn dark `muted-foreground`: 7.66:1 but Lc -51.2) and underrates white on saturated mid-tones (white on `#F97316`: 2.80:1 but Lc -58.4).
+- Put each token's light and dark values side by side, and measure text on the surface it actually sits on: shadcn's light `muted-foreground` passes on `background` (4.74:1) and fails on `muted` (4.34:1).
+- Give a fix with `--suggest` and the target it meets. Offer the background side when the text cannot pass.
+- Compliance facts: Section 508 and AODA cite WCAG 2.0, which has no 3:1 rule for UI components (that is 1.4.11, WCAG 2.1+). The ADA Title II rule and EN 301 549 V3.2.1 cite WCAG 2.1 AA. KWCAG 2.2 asks 4.5:1, or 3:1 for 18pt or bold 14pt text. The WCAG 3 drafts leave the contrast method "to be determined" and do not name APCA.
+- Color alone must not carry meaning (WCAG 1.4.1). This script does not simulate color vision deficiency: for status colors, say so and suggest a second cue.
 
-## Implementation limits to mention when they apply
+## Limits to mention when they apply
 
-- **Alpha:** a translucent foreground is blended over the background in sRGB, the same way apca-w3's `alphaBlend()` does; a translucent background is blended over white (this script's assumption). Over images or video the real backdrop varies, so treat the number as an estimate.
-- **Wide gamut:** `display-p3` and `rec2020` inputs are clipped to sRGB before measuring. apca-w3 has a `displayP3toY()` that this script does not use, so saturated P3 colors can differ from it.
-- **Weights:** only 100–900 in steps of 100; other weights snap to the nearest. For a variable-font 450, check 400 to stay conservative.
-- **Below Lc 5:** reported as do-not-use. Upstream returns weight labels as sizes there (a bug), which this port does not copy.
+- **Translucent colors:** text alpha is blended over the background as apca-w3 `alphaBlend()` does. A translucent background is blended over the layer underneath: white for a single pair, the mode's page background in a theme audit. Tables say `measured as #…`. Over images, gradients or blur the backdrop varies: say it needs a manual check.
+- **Wide gamut:** `display-p3`, `rec2020` and out-of-gamut `oklch` are clipped per channel to sRGB before measuring (in the Tailwind v4 palette this moves Lc by at most 0.38).
+- **Weights:** 100–900 in steps of 100; check a variable 450 at 400.
+- **Below Lc 5** the lookup reports do-not-use. Upstream returns weight labels there, which this port does not copy.
+
+APCA background: [Why APCA](https://git.apcacontrast.com/documentation/WhyAPCA), questions at [SAPC-APCA discussions](https://github.com/Myndex/SAPC-APCA/discussions). The math is in `references/APCA-ALGORITHM.md`, the lookup in `references/FONT-LOOKUP-TABLE.md`.
