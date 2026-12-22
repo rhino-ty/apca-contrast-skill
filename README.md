@@ -1,9 +1,11 @@
-# apca-contrast-skill
+# apca-color-contrast
 
 > Agent skill for color contrast: the WCAG 2.x ratio with an AA reading, APCA Lc with its Bronze role level, and the `fontLookupAPCA` minimum size, from one bundled script. It suggests the nearest passing color that keeps the hue, and audits Tailwind v4 / shadcn themes in light and dark mode.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![APCA-W3](https://img.shields.io/badge/APCA--W3-v0.1.9-green)](https://github.com/Myndex/apca-w3)
+
+Formerly `apca-contrast` (repository `apca-contrast-skill`). The old GitHub address redirects here.
 
 ---
 
@@ -16,21 +18,23 @@ An LLM asked "is this grey readable on white?" tends to answer from memory: a WC
 ## Install
 
 ```bash
-npx skills add rhino-ty/apca-contrast-skill -g   # all projects (~/.claude/skills)
-npx skills add rhino-ty/apca-contrast-skill      # this project only (.claude/skills)
+npx skills add rhino-ty/apca-color-contrast -g   # all projects (~/.claude/skills)
+npx skills add rhino-ty/apca-color-contrast      # this project only (.claude/skills)
 ```
 
 Or as a Claude Code plugin from the [rhino-ty/skills](https://github.com/rhino-ty/skills) marketplace:
 
 ```
 /plugin marketplace add rhino-ty/skills
-/plugin install apca-contrast@rhino-ty
+/plugin install apca-color-contrast@rhino-ty
 ```
 
-Commands below assume a global install at `~/.claude/skills/apca-contrast/`. To check it works:
+If you installed the old `apca-contrast` plugin, `/plugin marketplace update rhino-ty` moves it to the new name.
+
+Commands below assume a global install at `~/.claude/skills/apca-color-contrast/`. To check it works:
 
 ```bash
-python3 ~/.claude/skills/apca-contrast/scripts/apca.py "#737373" "#fff" --size 14
+python3 ~/.claude/skills/apca-color-contrast/scripts/apca.py "#737373" "#fff" --size 14
 # Lc:         +72.9  (BoW)
 # Verdict:    Text ≥19px @ 400wt
 # WCAG 2.x:   4.74:1  (AA: 4.5 text, 3 large text; UI 3:1 is WCAG 2.1+)
@@ -50,7 +54,7 @@ Ask in plain words, for example:
 Or run the script:
 
 ```bash
-SCRIPT=~/.claude/skills/apca-contrast/scripts/apca.py
+SCRIPT=~/.claude/skills/apca-color-contrast/scripts/apca.py
 
 python3 $SCRIPT "#8b949e" "#fff" --size 14 --weight 400      # one pair
 python3 $SCRIPT --suggest "#8b949e" "#fff" --size 14          # nearest passing color
@@ -134,7 +138,7 @@ Bundled references:
 ## Repository layout
 
 ```
-apca-contrast-skill/
+apca-color-contrast/
 ├── SKILL.md             # skill manifest (frontmatter + instructions)
 ├── scripts/
 │   ├── apca.py          # CLI: parsers, APCA core, WCAG, suggest, theme audit

@@ -1,5 +1,5 @@
 ---
-name: apca-contrast
+name: apca-color-contrast
 description: Measure and fix text/background color contrast with a bundled script, not mental math. Gives the WCAG 2.x ratio with an AA reading (the legal answer), APCA Lc with its Bronze role level (the readability answer), and the fontLookupAPCA minimum size per weight. Suggests the nearest passing color that keeps the hue (OKLCH lightness), audits Tailwind v4 / shadcn globals.css in light and dark mode (var() tokens, translucent surfaces, prefers-color-scheme, text on card / muted / popover), and reads hex, rgb, hsl, oklch, oklab, color(display-p3 / rec2020 / srgb), named colors. Use when the user asks whether text is readable on a background, pastes a color pair, audits design tokens or a dark mode, prepares an accessibility review (KWCAG, ADA, Section 508, EN 301 549), or says contrast, 4.5:1, Lc, APCA, 대비, 명도 대비, 가독성, 글자색, 배경색, 잘 보여, 읽혀, 흐려 보여, 웹 접근성 검수. Not for keyboard, ARIA, focus order or other non-color accessibility checks.
 ---
 
