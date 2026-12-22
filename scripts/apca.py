@@ -105,15 +105,13 @@ def _pct(v: str, base: float = 1.0) -> float:
 
 
 def _rgb_component(v: str) -> int:
-    """Accept '255', '100%', '0.5' (fraction)."""
+    """Accept '255' or '100%' (CSS rgb() channel)."""
     v = v.strip()
     if v.endswith("%"):
         return _clamp_byte(round(float(v[:-1]) / 100.0 * 255))
-    f = float(v)
-    if f <= 1.0 and "." in v:
-        # Fractional shorthand sometimes seen — treat as 0–1 mapped to 0–255
-        return _clamp_byte(round(f * 255))
-    return _clamp_byte(round(f))
+    # CSS: a plain number is on the 0–255 scale, so rgb(0.5 0.5 0.5) is near
+    # black. For 0–1 channels write color(srgb 0.5 0.5 0.5).
+    return _clamp_byte(math.floor(float(v) + 0.5))
 
 
 def _clamp_byte(v: int) -> int:
@@ -258,25 +256,31 @@ def _color_fn_to_srgb(
     if space == "srgb-linear":
         return tuple(_lin_to_srgb_byte(c) for c in (c1, c2, c3))  # type: ignore
     if space in ("display-p3", "p3"):
-        return _wide_gamut_to_srgb((c1, c2, c3), P3_TO_SRGB_LINEAR, gamma=2.4)
+        return _wide_gamut_to_srgb((c1, c2, c3), P3_TO_SRGB_LINEAR, _srgb_to_linear)
     if space in ("rec2020", "rec.2020", "bt2020"):
-        return _wide_gamut_to_srgb((c1, c2, c3), REC2020_TO_SRGB_LINEAR, gamma=2.4)
+        return _wide_gamut_to_srgb((c1, c2, c3), REC2020_TO_SRGB_LINEAR, _gamma24_to_linear)
     raise ValueError(f"Unsupported color() space: {space}")
 
 
 def _wide_gamut_to_srgb(
     rgb: Tuple[float, float, float],
     matrix: Tuple[Tuple[float, float, float], ...],
-    gamma: float = 2.4,
+    decode,
 ) -> Tuple[int, int, int]:
-    # Gamma-decode wide-gamut input (uses sRGB-like transfer for Display-P3,
-    # BT.2020 EOTF approximated by 2.4 — close enough for APCA's tolerance).
-    lin = tuple(_srgb_to_linear(c) for c in rgb)
+    # Decode with the space's own transfer function (CSS Color 4):
+    # display-p3 uses the sRGB curve, rec2020 a pure 2.4 gamma (BT.1886,
+    # CSS WG issue 12574), then convert linear light to sRGB and clip.
+    lin = tuple(decode(c) for c in rgb)
     out = tuple(
         matrix[i][0] * lin[0] + matrix[i][1] * lin[1] + matrix[i][2] * lin[2]
         for i in range(3)
     )
     return tuple(_lin_to_srgb_byte(c) for c in out)  # type: ignore
+
+
+def _gamma24_to_linear(c: float) -> float:
+    c = max(0.0, min(1.0, c))
+    return c ** 2.4
 
 
 def _srgb_to_linear(c: float) -> float:
@@ -293,9 +297,11 @@ def _lin_to_srgb_byte(c: float) -> int:
 # ============================================================
 # Alpha compositing (UNOFFICIAL extension)
 # ============================================================
-# APCA spec officially does NOT support alpha. This pre-composites the
-# foreground over the background in sRGB (not linear-light), which is the
-# pragmatic approximation most tools use. Document this limitation.
+# Text alpha: blended over the background in gamma-encoded sRGB with
+# JS-style rounding, the same way apca-w3's alphaBlend() does it.
+# Translucent backgrounds: apca-w3 has no rule for them. This script blends
+# them over the layer underneath (white for a single pair, the mode's page
+# background in a Tailwind audit). That part is this script's assumption.
 
 def composite(
     fg: Tuple[int, int, int], fg_alpha: float, bg: Tuple[int, int, int]
@@ -305,7 +311,8 @@ def composite(
     if fg_alpha <= 0.0:
         return bg
     return tuple(  # type: ignore
-        int(round(fg_alpha * fg[i] + (1 - fg_alpha) * bg[i])) for i in range(3)
+        min(255, int(math.floor(fg_alpha * fg[i] + (1 - fg_alpha) * bg[i] + 0.5)))
+        for i in range(3)
     )
 
 
@@ -349,7 +356,8 @@ def wcag2_ratio(a_rgb: Tuple[int, int, int], b_rgb: Tuple[int, int, int]) -> flo
     """WCAG 2.x contrast ratio, floored to 2 decimals (never rounds up to a pass).
 
     Legal regimes (ADA, Section 508, EN 301 549, KWCAG) still cite this, not
-    APCA: AA = 4.5 for normal text, 3 for large text and UI components.
+    APCA: AA = 4.5 for normal text, 3 for large text (18pt, or 14pt bold).
+    3:1 for UI components and graphics is SC 1.4.11, added in WCAG 2.1.
     """
     def lum(rgb: Tuple[int, int, int]) -> float:
         lin = [
@@ -492,13 +500,20 @@ def verdict_for(lc: float) -> str:
 # ============================================================
 # Single-pair evaluation
 # ============================================================
-def evaluate(fg_str: str, bg_str: str, *, matrix: bool = False) -> Dict[str, Any]:
+def evaluate(
+    fg_str: str,
+    bg_str: str,
+    *,
+    matrix: bool = False,
+    under: Tuple[int, int, int] = (255, 255, 255),
+) -> Dict[str, Any]:
+    """Measure fg on bg. A translucent bg is blended over `under` (default white)."""
     fg_rgb, fg_alpha = parse_color(fg_str)
     bg_rgb, bg_alpha = parse_color(bg_str)
 
     bg_composited = bg_alpha < 1.0
     if bg_composited:
-        bg_rgb = composite(bg_rgb, bg_alpha, (255, 255, 255))
+        bg_rgb = composite(bg_rgb, bg_alpha, under)
 
     fg_composited = fg_alpha < 1.0
     composed_fg = composite(fg_rgb, fg_alpha, bg_rgb) if fg_composited else fg_rgb
@@ -520,6 +535,7 @@ def evaluate(fg_str: str, bg_str: str, *, matrix: bool = False) -> Dict[str, Any
             f"w{w}": font_min_size(lc_raw, w) for w in TYPICAL_WEIGHTS
         },
         "alpha_compositing_used": fg_composited or bg_composited,
+        "bg_alpha": bg_alpha,
     }
     if matrix:
         result["size_weight_matrix"] = size_weight_matrix(lc_raw)
@@ -562,51 +578,231 @@ def evaluate_batch(
 
 
 # ============================================================
-# Tailwind v4 globals.css extractor
+# Tailwind v4 / shadcn globals.css extractor
 # ============================================================
-TAILWIND_BLOCK_RE = re.compile(
-    r"(:root|\.dark)\s*\{([^}]+)\}", re.DOTALL
+# A small scanner rather than one regex: it strips comments, follows brace
+# depth, and keeps the at-rule context of every block, so that
+#   @media (prefers-color-scheme: dark) { :root { ... } }
+# lands in dark mode instead of overwriting the light values, selector lists
+# such as `:root, :host` are read, and nested blocks do not cut a block short.
+
+LIGHT_SELECTORS = {":root", "html", ":host", "body", ".light", ":root.light", "html.light"}
+DARK_SELECTOR_RE = re.compile(
+    r"\.dark\b|\[data-(?:theme|mode|color-scheme|color-mode)\s*=\s*['\"]?dark['\"]?\s*\]",
+    re.IGNORECASE,
 )
-TAILWIND_VAR_RE = re.compile(
-    r"--([a-z0-9-]+)\s*:\s*([^;]+);", re.IGNORECASE
+LIGHT_ATTR_RE = re.compile(
+    r"\[data-(?:theme|mode|color-scheme|color-mode)\s*=\s*['\"]?light['\"]?\s*\]",
+    re.IGNORECASE,
+)
+DECL_RE = re.compile(r"--([A-Za-z0-9_-]+)\s*:\s*([^;]*)")
+VAR_RE = re.compile(r"var\(\s*--([A-Za-z0-9_-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)")
+# shadcn's Tailwind v3 themes store bare HSL channels: `--primary: 222.2 47.4% 11.2%`
+HSL_CHANNELS_RE = re.compile(
+    r"^\s*(-?[\d.]+)(?:deg)?\s+([\d.]+)%\s+([\d.]+)%\s*(?:/\s*([\d.]+%?))?\s*$"
 )
 
 
-def extract_tailwind_tokens(css_path: str) -> Dict[str, Dict[str, str]]:
-    """Parse Tailwind v4 globals.css and return {mode: {token: value}}.
+def _scan_blocks(css: str) -> List[Tuple[List[str], str]]:
+    """Return (preludes from outermost to this block, declarations text) per block."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+    blocks: List[Tuple[List[str], str]] = []
+    stack: List[Tuple[str, List[str]]] = []  # (prelude, own text pieces)
+    buf: List[str] = []
+    for ch in css:
+        if ch == "{":
+            prelude = "".join(buf).strip()
+            # the prelude is what follows the last statement end in this block
+            prelude = re.split(r"[;{}]", prelude)[-1].strip()
+            if stack:
+                stack[-1][1].append("".join(buf))
+            stack.append((prelude, []))
+            buf = []
+        elif ch == "}":
+            if not stack:
+                buf = []
+                continue
+            prelude, pieces = stack.pop()
+            pieces.append("".join(buf))
+            blocks.append(([p for p, _ in stack] + [prelude], "".join(pieces)))
+            buf = []
+        else:
+            buf.append(ch)
+    return blocks
 
-    Recognizes :root (light) and .dark blocks. Dark starts from the light
-    values, because a token .dark does not redeclare inherits from :root.
+
+ROOT_SELECTORS = {":root", "html", ":host"}
+
+
+def _specificity(sel: str) -> Tuple[int, int, int]:
+    """Rough CSS specificity (ids, classes/attributes/pseudo-classes, types)."""
+    s = re.sub(r"\[[^\]]*\]", " .a ", sel)
+    ids = len(re.findall(r"#[\w-]+", s))
+    cls = len(re.findall(r"\.[\w-]+|:(?!:)[\w-]+", s))
+    typ = len(re.findall(r"(?:^|[\s>+~])[a-zA-Z][\w-]*", s))
+    return (ids, cls, typ)
+
+
+def _block_applies(preludes: List[str]) -> Dict[str, Tuple[int, int, int]]:
+    """Which modes a block applies to on the root element, with its specificity.
+
+    {'theme': ...} for Tailwind @theme blocks, {} for blocks that are not
+    root-level token blocks. A :root block applies in dark mode too (the dark
+    class or attribute sits on <html>), so a later :root rule of the same
+    specificity overrides [data-theme=dark], exactly as the browser does.
+    """
+    *outer, own = preludes
+    zero = (0, 0, 0)
+    if own.lower().startswith("@theme"):
+        return {"theme": zero}
+    if own.startswith("@"):
+        return {}
+    media_dark = any(re.search(r"prefers-color-scheme\s*:\s*dark", p, re.I) for p in outer)
+    media_light = any(re.search(r"prefers-color-scheme\s*:\s*light", p, re.I) for p in outer)
+    out: Dict[str, Tuple[int, int, int]] = {}
+
+    def put(mode: str, spec: Tuple[int, int, int]) -> None:
+        if mode not in out or spec > out[mode]:
+            out[mode] = spec
+
+    for sel in (x.strip() for x in own.split(",")):
+        if not sel:
+            continue
+        low = sel.lower()
+        spec = _specificity(sel)
+        if DARK_SELECTOR_RE.search(sel):
+            put("dark", spec)
+        elif low in ROOT_SELECTORS or low == "body":
+            if not media_light:
+                put("dark", spec)
+            if not media_dark:
+                put("light", spec)
+        elif low in LIGHT_SELECTORS or LIGHT_ATTR_RE.search(sel):
+            if not media_dark:
+                put("light", spec)
+    return out
+
+
+def _find_tailwind_palette(css_path: str) -> Dict[str, str]:
+    """Tailwind's default palette from the project's own node_modules, if present."""
+    d = os.path.dirname(os.path.abspath(css_path))
+    for _ in range(8):
+        cand = os.path.join(d, "node_modules", "tailwindcss", "theme.css")
+        if os.path.isfile(cand):
+            with open(cand) as f:
+                return {k: v.strip() for k, v in DECL_RE.findall(f.read())}
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
+    return {}
+
+
+def _resolve(value: str, scopes: List[Dict[str, str]], depth: int = 0) -> Optional[str]:
+    """Inline var(--x[, fallback]) using the first scope that defines --x."""
+    if depth > 10:
+        return None
+    m = VAR_RE.search(value)
+    if not m:
+        return value
+    name, fallback = m.group(1), m.group(2)
+    rep = next((s[name] for s in scopes if name in s), None)
+    if rep is None:
+        rep = fallback.strip() if fallback else None
+    if rep is None:
+        return None
+    return _resolve(value[: m.start()] + rep + value[m.end():], scopes, depth + 1)
+
+
+def extract_tailwind_tokens(css_path: str) -> Dict[str, Any]:
+    """Parse a theme file into {'light': {...}, 'dark': {...}, 'notes': [...], ...}.
+
+    Light comes from :root / html / :host / .light blocks; dark from .dark,
+    [data-theme=dark], @media (prefers-color-scheme: dark) and the :root
+    rules that also apply there. Each mode keeps the cascade winner
+    (specificity, then source order). var() is resolved
+    within the mode, then the file's @theme blocks, then Tailwind's default
+    palette in the project's node_modules. Values that still are not a color
+    this script can read are listed in 'skipped' instead of dropped silently.
     """
     with open(css_path) as f:
         css = f.read()
-    modes: Dict[str, Dict[str, str]] = {"light": {}, "dark": {}}
-    for selector, body in TAILWIND_BLOCK_RE.findall(css):
-        mode = "dark" if selector == ".dark" else "light"
-        for var, value in TAILWIND_VAR_RE.findall(body):
-            value = value.strip()
-            if any(value.startswith(p) for p in ("oklch", "oklab", "rgb", "hsl", "#", "color(")):
-                modes[mode][var] = value
-            elif value.lower() in NAMED_COLORS or value.lower() == "transparent":
-                modes[mode][var] = value
-    modes["dark"] = {**modes["light"], **modes["dark"]}
-    return modes
+    # mode -> var -> ((specificity, source order), value); the cascade winner is kept
+    won: Dict[str, Dict[str, Tuple[Tuple[Tuple[int, int, int], int], str]]] = {
+        "light": {}, "dark": {}, "theme": {}
+    }
+    dark_sources = set()
+    order = 0
+    for preludes, body in _scan_blocks(css):
+        applies = _block_applies(preludes)
+        own = preludes[-1].lower()
+        if "dark" in applies and (DARK_SELECTOR_RE.search(own) or any(
+            re.search(r"prefers-color-scheme\s*:\s*dark", p, re.I) for p in preludes[:-1]
+        )):
+            dark_sources.add(" > ".join(p for p in preludes if p))
+        for var, value in DECL_RE.findall(body):
+            order += 1
+            for mode, spec in applies.items():
+                key = (spec, order)
+                if var not in won[mode] or key >= won[mode][var][0]:
+                    won[mode][var] = (key, value.strip())
+    raw = {m: {k: v for k, (_, v) in won[m].items()} for m in won}
+    has_dark = bool(dark_sources)
+    palette = _find_tailwind_palette(css_path)
+    notes: List[str] = []
+    if palette:
+        notes.append("var(--color-*) not defined in the file was read from node_modules/tailwindcss/theme.css")
+    if dark_sources:
+        notes.append("dark tokens from: " + "; ".join(sorted(dark_sources)))
+    out: Dict[str, Any] = {"light": {}, "dark": {}, "skipped": {"light": {}, "dark": {}},
+                           "has_dark": has_dark, "notes": notes}
+    for mode in ("light", "dark"):
+        merged = dict(raw[mode])
+        scopes = [merged, raw["theme"], palette]
+        for var, value in merged.items():
+            resolved = _resolve(value, scopes)
+            if resolved is None:
+                if "var(" in value:
+                    out["skipped"][mode][var] = f"{value} (unresolved)"
+                continue
+            m = HSL_CHANNELS_RE.match(resolved)
+            if m:
+                h, s, l, a = m.groups()
+                resolved = f"hsl({h} {s}% {l}%" + (f" / {a})" if a else ")")
+                if not any("HSL channels" in n for n in notes):
+                    notes.append("bare HSL channels (shadcn Tailwind v3 format) read as hsl()")
+            try:
+                parse_color(resolved)
+            except ValueError:
+                if _looks_like_color(value):
+                    out["skipped"][mode][var] = f"{value} (not a color this script reads)"
+                continue
+            out[mode][var] = resolved
+    return out
+
+
+def _looks_like_color(value: str) -> bool:
+    v = value.strip().lower()
+    return bool(
+        re.match(r"^(#|rgb|hsl|hwb|lab|lch|oklab|oklch|color\(|color-mix|light-dark|var\()", v)
+        or v in NAMED_COLORS
+    )
 
 
 # Tokens drawn straight on the page background (links, errors, hint text).
-ON_BACKGROUND_TOKENS = ["foreground", "muted-foreground", "primary", "destructive", "border"]
+ON_BACKGROUND_TOKENS = ["foreground", "muted-foreground", "primary", "destructive"]
+# Non-text tokens: reported, but not judged with the text lookup.
+NON_TEXT_TOKENS = ["border", "input", "ring"]
 
 
 def tailwind_pairs(tokens: Dict[str, str], bg_token: str) -> List[Tuple[str, str]]:
     """(fg, bg) token pairs to audit in one mode.
 
-    1. ON_BACKGROUND_TOKENS on bg_token.
+    1. ON_BACKGROUND_TOKENS and NON_TEXT_TOKENS on bg_token.
     2. Every X-foreground on X (shadcn's surface convention: primary-foreground
        on primary, muted-foreground on muted, sidebar-foreground on sidebar...).
-       These are the pairs real components render; checking X-foreground on
-       the page background instead says nothing about the button or badge.
     """
-    pairs = [(fg, bg_token) for fg in ON_BACKGROUND_TOKENS if fg in tokens]
+    pairs = [(fg, bg_token) for fg in ON_BACKGROUND_TOKENS + NON_TEXT_TOKENS if fg in tokens]
     for name in tokens:
         surface = name[: -len("-foreground")] if name.endswith("-foreground") else None
         if surface and surface in tokens and (name, surface) not in pairs:
@@ -614,21 +810,39 @@ def tailwind_pairs(tokens: Dict[str, str], bg_token: str) -> List[Tuple[str, str
     return pairs
 
 
-def audit_tailwind(
-    css_path: str, bg_token: str = "background"
-) -> Dict[str, List[Dict[str, Any]]]:
-    """Audit a Tailwind theme: every pair from tailwind_pairs(), both modes."""
-    modes = extract_tailwind_tokens(css_path)
-    audit: Dict[str, List[Dict[str, Any]]] = {}
-    for mode, tokens in modes.items():
+def audit_tailwind(css_path: str, bg_token: str = "background") -> Dict[str, Any]:
+    """Audit a theme: every pair from tailwind_pairs(), in each mode present.
+
+    A translucent surface (e.g. dark `--muted: oklch(1 0 0 / 5%)`) is blended
+    over that mode's page background, not over white.
+    """
+    ex = extract_tailwind_tokens(css_path)
+    audit: Dict[str, Any] = {"notes": list(ex["notes"]), "skipped": ex["skipped"]}
+    modes = ["light", "dark"] if ex["has_dark"] else ["light"]
+    if not ex["has_dark"]:
+        audit["notes"].append(
+            "no dark tokens found (.dark, [data-theme=dark] or prefers-color-scheme: dark): dark mode not audited"
+        )
+    for mode in modes:
+        tokens = ex[mode]
         if bg_token not in tokens:
-            audit[mode] = [{"error": f"--{bg_token} not found in {mode}"}]
+            names = ", ".join(sorted(tokens)) or "none"
+            audit[mode] = [{
+                "error": f"--{bg_token} not found in {mode}; color tokens read: {names}. "
+                "Pick the page background with --bg-token, other pairs with --batch"
+            }]
             continue
+        page_rgb, page_alpha = parse_color(tokens[bg_token])
+        if page_alpha < 1.0:
+            page_rgb = composite(page_rgb, page_alpha, (255, 255, 255))
         rows = []
         for fg_name, bg_name in tailwind_pairs(tokens, bg_token):
             try:
-                r = evaluate(tokens[fg_name], tokens[bg_name])
+                r = evaluate(tokens[fg_name], tokens[bg_name], under=page_rgb)
                 r["name"] = f"{fg_name} on {bg_name}"
+                if fg_name in NON_TEXT_TOKENS:
+                    r["non_text"] = True
+                    r["verdict"] = "non-text (not judged as text)"
                 rows.append(r)
             except Exception as e:
                 rows.append({"name": f"{fg_name} on {bg_name}", "error": str(e)})
@@ -647,7 +861,7 @@ def format_single(r: Dict[str, Any]) -> str:
         f"Background: {r['bg_input']}  →  {bg_hex}",
         f"Lc:         {r['lc']:+.1f}  ({r['polarity']})",
         f"Verdict:    {r['verdict']}",
-        f"WCAG 2.x:   {r['wcag2_ratio']:.2f}:1  (AA: 4.5 text, 3 large text / UI)",
+        f"WCAG 2.x:   {r['wcag2_ratio']:.2f}:1  (AA: 4.5 text, 3 large text; UI 3:1 is WCAG 2.1+)",
         "",
         "Min font size (px) per weight:",
     ]
@@ -657,7 +871,7 @@ def format_single(r: Dict[str, Any]) -> str:
         lines.append(f"  {w}wt: {cell}")
     if r.get("alpha_compositing_used"):
         lines.append("")
-        lines.append("⚠ Alpha compositing applied (unofficial — APCA spec omits alpha)")
+        lines.append("⚠ Alpha blended: text alpha as apca-w3 alphaBlend(); a translucent background is this script's assumption (see the measured-as hex)")
     if "size_weight_matrix" in r:
         lines.append("")
         lines.append(_format_matrix(r["size_weight_matrix"]))
@@ -688,11 +902,18 @@ def format_batch_table(results: List[Dict[str, Any]]) -> str:
             rows.append(f"| {name} | {'ERR':>6} | {'':>7} | {r['error']}")
             continue
         ratio = f"{r['wcag2_ratio']:.2f}:1"
-        rows.append(f"| {name} | {r['lc']:+6.1f} | {ratio:>7} | {r['verdict']}")
+        verdict = r["verdict"]
+        if r.get("bg_alpha", 1.0) < 1.0:
+            bg_hex = "#{:02x}{:02x}{:02x}".format(*r["bg_rgb"])
+            verdict += f"  (translucent bg, measured as {bg_hex})"
+        elif r.get("fg_alpha", 1.0) < 1.0:
+            fg_hex = "#{:02x}{:02x}{:02x}".format(*r["composed_fg_rgb"])
+            verdict += f"  (translucent fg, measured as {fg_hex})"
+        rows.append(f"| {name} | {r['lc']:+6.1f} | {ratio:>7} | {verdict}")
     return "\n".join(rows)
 
 
-def format_tailwind_audit(audit: Dict[str, List[Dict[str, Any]]]) -> str:
+def format_tailwind_audit(audit: Dict[str, Any]) -> str:
     out = []
     for mode in ("light", "dark"):
         if mode not in audit:
@@ -700,7 +921,12 @@ def format_tailwind_audit(audit: Dict[str, List[Dict[str, Any]]]) -> str:
         out.append(f"## {mode.upper()} mode")
         out.append(format_batch_table(audit[mode]))
         out.append("")
-    return "\n".join(out)
+    for mode, items in audit.get("skipped", {}).items():
+        for name, why in items.items():
+            out.append(f"skipped ({mode}): --{name}: {why}")
+    for note in audit.get("notes", []):
+        out.append(f"note: {note}")
+    return "\n".join(out).rstrip() + "\n"
 
 
 # ============================================================
@@ -736,7 +962,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.reverse:
         bg_str, target = args.reverse
-        bg_rgb, _ = parse_color(bg_str)
+        bg_rgb, bg_alpha = parse_color(bg_str)
+        if bg_alpha < 1.0:  # same rule as a single pair: blend over white
+            bg_rgb = composite(bg_rgb, bg_alpha, (255, 255, 255))
+            print(
+                "note: translucent background measured over white as "
+                + "#{:02x}{:02x}{:02x}".format(*bg_rgb),
+                file=sys.stderr,
+            )
         fg = reverse_apca(bg_rgb, float(target))
         if fg is None:
             print(
@@ -768,7 +1001,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(audit, indent=2))
         else:
             print(format_tailwind_audit(audit))
-        return 0
+        measured = [
+            r for m in ("light", "dark") for r in audit.get(m, []) if "error" not in r
+        ]
+        return 0 if measured else 1
 
     if args.batch:
         pairs = load_batch(args.batch)
