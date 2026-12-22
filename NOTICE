@@ -1,20 +1,35 @@
 apca-contrast-skill
 Copyright (c) 2026 Taeyeon Yoon (rhino-ty)
 
-This product includes the APCA algorithm constants and the fontMatrixAscend
-lookup table from:
+This product includes the APCA algorithm constants and the fontMatrixAscend /
+fontDeltaAscend lookup tables from:
 
     Myndex/apca-w3 (https://github.com/Myndex/apca-w3)
     Copyright (c) 2019-2022 Andrew Somers and/or Myndex
-    Licensed under the "Limited W3 License" in the upstream LICENSE.md
-    (npm "license" field: "Limited W3 License"), not the MIT License that
-    covers the rest of this repository.
 
-The upstream library is the reference implementation of APCA-W3 v0.1.9, with
-algorithm constants frozen at 0.0.98G-4g (Feb 2021).
+They are reproduced in scripts/_tables.py and scripts/apca.py for use within
+this skill. They are not covered by the MIT License of this repository. The
+upstream package.json names its license "Limited W3 License"; the terms are in
+the upstream LICENSE.md. As of 2026-12-22 that file:
 
-This repository does not redistribute the upstream library; the constants and
-the fontMatrixAscend / fontDeltaAscend tables are reproduced in
-scripts/_tables.py and scripts/apca.py for use within this skill only. Read
-the upstream LICENSE.md for the terms that apply to them, including its
-conditions on using the APCA name.
+  - permits use only for predicting contrast for web content, and excludes
+    uses such as medical, clinical evaluation, human safety, aerospace,
+    transportation, automotive and military applications;
+  - prohibits commercial use without a written and signed commercial license
+    agreement, except as provided by the W3 cooperative agreement for web
+    content only;
+  - permits the terms "APCA", "SAPC" and related names only for code that is
+    correctly implemented, maintained and up to date;
+  - requires written consent for the APCA and "Powered by APCA" logos.
+
+Myndex's minimum compliance document
+(https://github.com/Myndex/SAPC-APCA/blob/master/documentation/minimum_compliance.md)
+describes "APCA" as a trademark used by limited permission and sets
+conditions for tools that use the name.
+
+This notice summarizes those documents. It is not legal advice; read the
+upstream texts for the terms that apply to you.
+
+The upstream README states that the base algorithm constants 0.0.98G-4g
+(February 2021) remain fixed. apca-w3 0.1.9 (July 2022) is the latest npm
+release as of 2026-12-22.
