@@ -24,6 +24,8 @@ Usage:
   apca.py --batch pairs.json                 Batch from JSON
   apca.py --from-tailwind globals.css        Extract tokens from Tailwind v4 CSS
   apca.py --reverse <bg> <target_lc>        Grey that reaches target |Lc|
+  apca.py --tokens theme.css --bg-token bg --batch pairs.json
+                                             Pairs named by token, per mode
 """
 
 import argparse
@@ -850,6 +852,46 @@ def audit_tailwind(css_path: str, bg_token: str = "background") -> Dict[str, Any
     return audit
 
 
+def evaluate_with_tokens(
+    pairs: List[Dict[str, str]], css_path: str, bg_token: str, matrix: bool = False
+) -> Dict[str, Any]:
+    """Batch where fg/bg may name theme tokens (`--text-muted` or `var(--text-muted)`).
+
+    Each pair is measured in every mode the file defines. A translucent bg is
+    blended over that mode's `--<bg_token>`, not over white.
+    """
+    ex = extract_tailwind_tokens(css_path)
+    out: Dict[str, Any] = {"notes": list(ex["notes"]), "skipped": ex["skipped"]}
+    modes = ["light", "dark"] if ex["has_dark"] else ["light"]
+
+    def look(v: str, tokens: Dict[str, str]) -> str:
+        m = re.match(r"^\s*(?:var\(\s*)?--([A-Za-z0-9_-]+)\s*\)?\s*$", v)
+        if not m:
+            return v
+        if m.group(1) not in tokens:
+            raise ValueError(f"token --{m.group(1)} not found")
+        return tokens[m.group(1)]
+
+    for mode in modes:
+        tokens = ex[mode]
+        under = (255, 255, 255)
+        if bg_token in tokens:
+            under, a = parse_color(tokens[bg_token])
+            if a < 1.0:
+                under = composite(under, a, (255, 255, 255))
+        rows = []
+        for pair in pairs:
+            try:
+                r = evaluate(look(pair["fg"], tokens), look(pair["bg"], tokens),
+                             matrix=matrix, under=under)
+                r["name"] = pair.get("name") or f"{pair['fg']} on {pair['bg']}"
+                rows.append(r)
+            except Exception as e:
+                rows.append({"name": pair.get("name", ""), "error": str(e)})
+        out[mode] = rows
+    return out
+
+
 # ============================================================
 # Output formatting
 # ============================================================
@@ -956,6 +998,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         metavar=("BG", "TARGET_LC"),
         help="Find a grey foreground that hits target |Lc| on given bg",
     )
+    p.add_argument(
+        "--tokens",
+        metavar="CSS",
+        help="Theme file whose tokens --batch / the pair may name (--x or var(--x)), "
+        "measured in each mode it defines",
+    )
     p.add_argument("--matrix", action="store_true", help="Show size×weight matrix")
     p.add_argument("--json", action="store_true", help="JSON output")
     args = p.parse_args(argv)
@@ -1005,6 +1053,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             r for m in ("light", "dark") for r in audit.get(m, []) if "error" not in r
         ]
         return 0 if measured else 1
+
+    if args.tokens:
+        if args.batch:
+            pairs = load_batch(args.batch)
+        elif args.fg and args.bg:
+            pairs = [{"name": f"{args.fg} on {args.bg}", "fg": args.fg, "bg": args.bg}]
+        else:
+            p.error("--tokens needs <fg> <bg> or --batch")
+        res = evaluate_with_tokens(pairs, args.tokens, args.bg_token, matrix=args.matrix)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(format_tailwind_audit(res))
+        return 0
 
     if args.batch:
         pairs = load_batch(args.batch)
